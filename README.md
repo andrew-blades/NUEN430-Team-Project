@@ -5,7 +5,7 @@ Modeling the negative temperature reactivity coefficient of U-ZrH fuel with fini
 ## Dependencies
 See [requirements.txt] for full list of dependencies, or run:
 
-```**pip install -r requirements.txt**```
+```pip install -r requirements.txt```
 
 To automatically download all required dependencies.
 
