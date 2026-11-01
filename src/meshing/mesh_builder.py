@@ -1,0 +1,78 @@
+import numpy as np
+import yaml
+
+#Loading constants
+ROD_DIAMETER = None
+ROD_PITCH = None
+with open("src/meshing/dimensions.yaml", "r") as f:
+    dims = yaml.safe_load(f)
+    ROD_DIAMETER = dims["rod_diameter"]
+    ROD_PITCH = dims["rod_pitch"]
+
+
+def build_empty_array(x_dim, y_dim, n):
+    """
+    Build an empty 2D array with specified dimensions and number of divisions.
+    The array will have equal spacing in both x and y directions, determined by the number of divisions `n`.
+
+
+    Parameters:
+    x_dim (float): The length of the array in the x-direction.
+    y_dim (float): The length of the array in the y-direction.
+    n (int): The number of divisions in both x and y directions.
+
+    Returns:
+    array (ndarray): The initialized 2D array of zeros.
+    dx (float): The spacing in the x-direction (and y-direction, since spacing is equal).
+
+    """
+    dx = x_dim / n
+    array = np.zeros((n, n), dtype=np.float32)
+    return array, dx
+
+
+def build_single_rod_mesh(x_dim, y_dim, n):
+    """
+    Build a 2D mesh for a single rod within a specified domain.
+
+    Parameters:
+    x_dim (float): The length of the domain in the x-direction.
+    y_dim (float): The length of the domain in the y-direction.
+    n (int): The number of divisions in both x and y directions. 
+
+    Returns:
+    array (ndarray): The nxn 2D array representing the mesh, with the rod region marked.
+    dx (float): The spacing in the x-direction (and y-direction, since spacing is equal).
+
+    """
+    array, dx = build_empty_array(x_dim, y_dim, n)
+    rod_radius = ROD_DIAMETER / 2
+    cx, cy = x_dim / 2, y_dim / 2
+    #Just setting the values within rod radius to 1.0 to represent the rod, centered at (cx, cy)
+    #Used AI, verified visually
+    for i in range(n):
+        for j in range(n):
+            x = i * dx
+            y = j * dx
+            if (x - cx)**2 + (y - cy)**2 <= rod_radius**2:
+                array[i, j] = 1.0
+    return array, dx
+
+def _test_print_rod_mesh():
+    """
+    Test function to print the mesh of a single rod.
+    The rod is placed at the center of the domain.
+    The mesh is printed as integers, with 1 representing the rod region and 0 representing the empty space.
+    """
+    rod_mesh, dx = build_single_rod_mesh(ROD_PITCH, ROD_PITCH, 100)
+    for row in rod_mesh:
+        for col in row:
+            print(int(col), end=" ")
+        print()
+    return
+
+
+
+
+
+
