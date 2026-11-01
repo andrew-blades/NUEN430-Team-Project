@@ -1,0 +1,24 @@
+# Assume wt% 20 Uranium Zirconium-Hydride, atmospheric pressure at 300 K
+UZrH:
+  thermal_conductivity:
+    value: 18
+    units: W/m-C
+  Cp:
+    value: 2.15196e6
+    units: W-sec/m^3-C
+  density:
+    value: 6.55e6
+    units: g/m^3
+  wt%U: 0.2
+
+# Water held at atmospheric pressure and 300 K
+Water:
+  thermal_conductivity:
+    value: 0.613
+    units: W/m-C
+  Cp:
+    value: 4179
+    units: J/kg-C
+  density:
+    value: 996.5
+    units: kg/m^3
