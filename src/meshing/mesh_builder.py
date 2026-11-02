@@ -31,7 +31,7 @@ def build_empty_array(x_dim, y_dim, n):
     return array, dx
 
 
-def build_single_rod_mesh(x_dim, y_dim, n):
+def build_single_rod_mesh(x_dim=ROD_PITCH, y_dim=ROD_PITCH, n=100):
     """
     Build a 2D mesh for a single rod within a specified domain.
 
@@ -56,7 +56,7 @@ def build_single_rod_mesh(x_dim, y_dim, n):
             y = j * dx
             if (x - cx)**2 + (y - cy)**2 <= rod_radius**2:
                 array[i, j] = 1.0
-    return array, dx
+    return array.astype(int), dx
 
 def _test_print_rod_mesh():
     """
@@ -71,6 +71,8 @@ def _test_print_rod_mesh():
         print()
     return
 
+if __name__ == "__main__":
+    _test_print_rod_mesh()
 
 
 
