@@ -5,6 +5,11 @@ import openmc.mgxs as mgxs
 
 from rag_groups import e_edges
 #%%
+# #moved to top for easy access
+temperature = 300 # Temperature to tag the data with [K], also used to retrieve the cross section at said temperature 
+is_borated = True
+boron_ppm = 50000
+#%%
 ###############################################################################
 # Materials
 ###############################################################################
@@ -19,15 +24,26 @@ fuel.add_element('Zr', 3.5e-2)
 fuel.add_nuclide('H1', 6.0e-2)
 fuel.add_s_alpha_beta('c_H_in_ZrH')
 
-# Light water reflector/moderator
-water = openmc.Material(name='Water')
-water.set_density('g/cm3', 0.997)
-water.add_nuclide('H1', 2.0)
-water.add_nuclide('O16', 1.0)
-water.add_s_alpha_beta('c_H_in_H2O')
+if not is_borated:
+    # Light water reflector/moderator
+    water = openmc.Material(name='Water')
+    water.set_density('g/cm3', 0.997)
+    water.add_nuclide('H1', 2.0)
+    water.add_nuclide('O16', 1.0)
+    water.add_s_alpha_beta('c_H_in_H2O')
+
+if is_borated:
+    # Borated Water
+    water = openmc.model.borated_water(
+        boron_ppm=boron_ppm,      # example value
+        temperature=temperature,  # K
+        pressure=0.1013     # MPa
+    )
+    water.name = 'Borated water'
 
 materials = openmc.Materials([fuel, water])
 materials.export_to_xml() 
+
 
 #%%
 ###############################################################################
@@ -102,6 +118,7 @@ mgxs_lib.legendre_order = 0
 mgxs_lib.mgxs_types = [
     'total',
     'absorption',
+    'fission',
     'nu-fission',
     'chi',
     'nu-scatter matrix'
@@ -131,9 +148,6 @@ groups = mgxs_lib.energy_groups
 # Create OpenMC MG-mode library
 mg_lib = openmc.MGXSLibrary(groups)
 
-# Temperature to tag the data with [K]
-temperature = 300
-
 for domain in mgxs_lib.domains:
     # Name each XSdata after the domain
     name = getattr(domain, 'name', None)
@@ -158,7 +172,7 @@ for domain in mgxs_lib.domains:
     scatter = scatter_mgxs.get_xs(nuclides='sum')
 
     # Depending on version, shape may need adjustment.
-    # OpenMC XSdata expects [order+1, G, G]
+    # OpenMC XSdata expects [G, G, order+1]
     scatter = np.asarray(scatter)
 
     if scatter.ndim == 2:
@@ -169,20 +183,28 @@ for domain in mgxs_lib.domains:
 
     # ----- fission data, if present -----
     mgxs_types = set(mgxs_lib.mgxs_types)
-
+    
     if 'nu-fission' in mgxs_types:
         nu_fission_mgxs = mgxs_lib.get_mgxs(domain, 'nu-fission')
         nu_fission = nu_fission_mgxs.get_xs(nuclides='sum')
         xsdata.set_nu_fission(nu_fission, temperature=temperature)
 
+    if 'fission' in mgxs_types:
+        fission_mgxs = mgxs_lib.get_mgxs(domain, 'fission')
+        fission = fission_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
+        xsdata.set_fission(fission, temperature=temperature)
+
     if 'chi' in mgxs_types:
         chi_mgxs = mgxs_lib.get_mgxs(domain, 'chi')
-        chi = chi_mgxs.get_xs(nuclides='sum')
+        chi = chi_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
         xsdata.set_chi(chi, temperature=temperature)
 
     # Add to library
     mg_lib.add_xsdata(xsdata)
 
 # Export full OpenMC MG library with groups + temperature metadata
-mg_lib.export_to_hdf5(f'mgxs/mgxs_{temperature}K.h5')
+if not is_borated:
+    mg_lib.export_to_hdf5(f'mgxs/mgxs_{temperature}K.h5')
+if is_borated:
+    mg_lib.export_to_hdf5(f'mgxs/mgxs_{temperature}K_{boron_ppm}ppm.h5')
 # %%
