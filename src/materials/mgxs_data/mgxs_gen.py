@@ -111,6 +111,7 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     mgxs_lib.domains = list(geometry.get_all_materials().values())
     mgxs_lib.by_nuclide = False
     mgxs_lib.legendre_order = 0
+    mgxs_lib.correction = None #disable transport (P0) correction (causes negatives in the scattering matrix)
 
     # Minimal useful reaction set for generic export
     mgxs_lib.mgxs_types = [
@@ -119,7 +120,8 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
         'fission',
         'nu-fission',
         'chi',
-        'nu-scatter matrix'
+        'nu-scatter matrix',
+        'scatter matrix'
     ]
 
     # Add tallies needed to compute MGXS
@@ -172,6 +174,7 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
         # Depending on version, shape may need adjustment.
         # OpenMC XSdata expects [G, G, order+1]
         scatter = np.asarray(scatter)
+
 
         if scatter.ndim == 2:
             # Promote isotropic scattering to shape [G, G, 1]
