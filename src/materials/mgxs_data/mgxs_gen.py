@@ -120,8 +120,7 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
         'fission',
         'nu-fission',
         'chi',
-        'nu-scatter matrix',
-        'scatter matrix'
+        'nu-scatter matrix'
     ]
 
     # Add tallies needed to compute MGXS
@@ -174,7 +173,6 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
         # Depending on version, shape may need adjustment.
         # OpenMC XSdata expects [G, G, order+1]
         scatter = np.asarray(scatter)
-
 
         if scatter.ndim == 2:
             # Promote isotropic scattering to shape [G, G, 1]
