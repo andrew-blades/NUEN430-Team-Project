@@ -23,12 +23,12 @@ def build_empty_array(x_dim, y_dim, n):
 
     Returns:
     array (ndarray): The initialized 2D array of zeros.
-    dx (float): The spacing in the x-direction (and y-direction, since spacing is equal).
+    hx (float): The spacing in the x-direction (and y-direction, since spacing is equal).
 
     """
-    dx = x_dim / n
+    hx = x_dim / n
     array = np.zeros((n, n), dtype=np.float32)
-    return array, dx
+    return array, hx
 
 
 def build_single_rod_mesh(x_dim=ROD_PITCH, y_dim=ROD_PITCH, n=100):
@@ -42,21 +42,36 @@ def build_single_rod_mesh(x_dim=ROD_PITCH, y_dim=ROD_PITCH, n=100):
 
     Returns:
     array (ndarray): The nxn 2D array representing the mesh, with the rod region marked.
-    dx (float): The spacing in the x-direction (and y-direction, since spacing is equal).
+    hx (float): The spacing in the x-direction (and y-direction, since spacing is equal).
 
     """
-    array, dx = build_empty_array(x_dim, y_dim, n)
+    array, hx = build_empty_array(x_dim, y_dim, n)
     rod_radius = ROD_DIAMETER / 2
     cx, cy = x_dim / 2, y_dim / 2
     #Just setting the values within rod radius to 1.0 to represent the rod, centered at (cx, cy)
     #Used AI, verified visually
     for i in range(n):
         for j in range(n):
-            x = i * dx
-            y = j * dx
+            x = i * hx
+            y = j * hx
             if (x - cx)**2 + (y - cy)**2 <= rod_radius**2:
                 array[i, j] = 1.0
-    return array.astype(int), dx
+    return array.astype(int), hx
+
+def pretty_print_mesh(mesh):
+    """
+    Pretty print a 2D mesh array.
+
+    Parameters:
+    mesh (ndarray): The 2D array representing the mesh.
+
+    Returns:
+    None
+    """
+    for row in mesh:
+        for col in row:
+            print(int(col), end=" ")
+        print()
 
 def _test_print_rod_mesh():
     """
@@ -64,12 +79,11 @@ def _test_print_rod_mesh():
     The rod is placed at the center of the domain.
     The mesh is printed as integers, with 1 representing the rod region and 0 representing the empty space.
     """
-    rod_mesh, dx = build_single_rod_mesh(ROD_PITCH, ROD_PITCH, 100)
-    for row in rod_mesh:
-        for col in row:
-            print(int(col), end=" ")
-        print()
+    rod_mesh, hx = build_single_rod_mesh(ROD_PITCH, ROD_PITCH, 100)
+    pretty_print_mesh(rod_mesh)
     return
+
+
 
 if __name__ == "__main__":
     _test_print_rod_mesh()
