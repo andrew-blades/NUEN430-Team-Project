@@ -1,13 +1,7 @@
 import numpy as np
 import scipy as sp
-import cupy as cp
-import cupyx
-from cupy.sparse import diags as cp_diags
-import cupyx.scipy.sparse.linalg as gpu_splinalg
-from scipy.sparse import diags as sp_diags
 from meshing.property_application import create_thermoprop_dense_matrices
 from meshing.mesh_builder import build_single_rod_mesh
-from meshing.mesh_builder import pretty_print_mesh
 from scipy.sparse import csr_matrix
 
 
@@ -17,7 +11,7 @@ Sparse Pentadiagonal
 Boundary Condition - outside border = 300 K
 """
 
-N=1600
+N=100
 
 rod_mesh, h = build_single_rod_mesh(n=N)
 #flatten rod_mesh to 1D without copying memory
@@ -93,10 +87,19 @@ b[fixed_k] = T_BOUNDARY
 
 # Solve the linear system
 T = sp.sparse.linalg.spsolve(A, b)
-print(np.min(T[rod_k]))
+T_min = np.min(T[rod_k])
+T_max = np.max(T[rod_k])
+true_min = 300
+true_max = 304.86111
+print(f"Error min temperature in rod: {T_min - true_min}")
+print(f"Error max temperature in rod: {T_max - true_max}")
+
+
 
 # Reshape the solution back to the 2D mesh
 T_2D = T.reshape(rod_mesh.shape)
+# i,j = np.unravel_index(np.argmax(T_2D), T_2D.shape)
+# print(i,j)
 
 
 
