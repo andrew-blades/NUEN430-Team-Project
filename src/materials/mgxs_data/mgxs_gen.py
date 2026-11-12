@@ -2,8 +2,19 @@ import numpy as np
 import openmc
 import openmc.mgxs as mgxs
 from pathlib import Path
+def fuel_comp_calc(wt_235 = 0.2):
+    """takes the weight fraction of 235 in the U-ZrH fuel and returns the composition of the whole fuel"""
+    M_235 = 235.043923
+    M_238 = 238.050783
+    atom_235 = (0.2/M_235)/((0.2/M_235)+(0.8/M_238))
+    comp = {}
+    comp['U235'] = 1*atom_235 #base composition is 1U 1Zr 1.6-1.74H
+    comp['U238'] = 1*(1-atom_235)
+    comp['Zr'] = 1
+    comp['H'] = 1.6 #1.6 H to Zr ratio from https://www.nrc.gov/docs/ML1211/ML12110A116.pdf
+    return comp
 
-def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500):
+def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500, wt_235 = 0.2):
     """Exports mgxs of U-ZrH and borated water at a given temperature and boron concentration,\n all files are written to a folder named mgxs_[temperature]K with a file name mgxs_[temperature]K_[boron concentration]ppm.h5\n\n
     energy_edges: edges of the energy groups, must be provided;\n 
     temperature: Kelvin, controls the temperature of the fuel and water that the cross sections are given at, if given temperature is not on the built-in library points, interpolation is used;\n
@@ -13,20 +24,21 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     # Materials
     ###############################################################################
 
-    # U-ZrH fuel (approximate example composition, 20 wt% enriched)
+    # U-ZrH fuel
+    fuel_comp = fuel_comp_calc(wt_235)
     fuel = openmc.Material(name='U-ZrH fuel')
-    fuel.set_density('g/cm3', 6.0)
+    fuel.set_density('g/cm3', 6.55)
 
-    fuel.add_nuclide('U235', 4.122e-3)
-    fuel.add_nuclide('U238', 1.628e-2)
-    fuel.add_element('Zr', 3.5e-2)
-    fuel.add_nuclide('H1', 6.0e-2)
-    fuel.add_s_alpha_beta('c_H_in_ZrH')
+    fuel.add_nuclide('U235', fuel_comp['U235'])
+    fuel.add_nuclide('U238', fuel_comp['U238'])
+    fuel.add_element('Zr', fuel_comp['Zr'])
+    fuel.add_nuclide('H1', fuel_comp['H']) #nuclide is used because hydrogen is considered a moderator, I think
+    fuel.add_s_alpha_beta('c_H_in_ZrH') #since hydrogen is a moderator
 
     if not is_borated:
         # Light water reflector/moderator
         water = openmc.Material(name='Water')
-        water.set_density('g/cm3', 0.997)
+        water.set_density('g/cm3', 0.9965)
         water.add_nuclide('H1', 2.0)
         water.add_nuclide('O16', 1.0)
         water.add_s_alpha_beta('c_H_in_H2O')
@@ -34,7 +46,7 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     if is_borated:
         # Borated Water
         water = openmc.model.borated_water(
-            boron_ppm=boron_ppm,      # example value
+            boron_ppm=boron_ppm,
             temperature=temperature,  # K
             pressure=0.1013     # MPa
         )
@@ -48,22 +60,26 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     ###############################################################################
 
     # Fuel radius [cm]
-    fuel_radius = 0.5
+    fuel_radius = 1/10 #2 mm diameter
 
     # Half-pitch of square cell [cm]
-    pitch = 2.0
+    pitch = fuel_radius * 2 * 1.22 #P/D ratio of 1.22
 
     # Surfaces
     fuel_cyl = openmc.ZCylinder(r=fuel_radius)
 
-    xmin = openmc.XPlane(x0=-pitch/2, boundary_type='reflective')
-    xmax = openmc.XPlane(x0= pitch/2, boundary_type='reflective')
-    ymin = openmc.YPlane(y0=-pitch/2, boundary_type='reflective')
-    ymax = openmc.YPlane(y0= pitch/2, boundary_type='reflective')
+    #xmin = openmc.XPlane(x0=-pitch/2, boundary_type='reflective') #square with pitch as side length
+    #xmax = openmc.XPlane(x0= pitch/2, boundary_type='reflective')
+    #ymin = openmc.YPlane(y0=-pitch/2, boundary_type='reflective')
+    #ymax = openmc.YPlane(y0= pitch/2, boundary_type='reflective')
+    xmin = openmc.XPlane(x0=-100, boundary_type='reflective') #1 m square
+    xmax = openmc.XPlane(x0= 100, boundary_type='reflective')
+    ymin = openmc.YPlane(y0=-100, boundary_type='reflective')
+    ymax = openmc.YPlane(y0= 100, boundary_type='reflective')
 
     # Regions
-    fuel_region = -fuel_cyl
-    water_region = +fuel_cyl & +xmin & -xmax & +ymin & -ymax
+    fuel_region = -fuel_cyl #inside fuel cyliner surface
+    water_region = +fuel_cyl & +xmin & -xmax & +ymin & -ymax #water is outside fuel cylinder but inside the outer box formed by the plane intersections
 
     # Cells
     fuel_cell = openmc.Cell(name='fuel', region=fuel_region, fill=fuel)
@@ -82,11 +98,11 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     settings = openmc.Settings()
     settings.batches = 50
     settings.inactive = 10
-    settings.particles = 20
+    settings.particles = 2000
     settings.temperature = {'default':300.0,'method':'interpolation'} #allows for interpolation to occur when no nearby temp values exist for the mgxs
 
-    # Source distributed over the whole box
-    bounds = [-pitch/2, -pitch/2, -1.0, pitch/2, pitch/2, 1.0]
+    # Box source with uniform internal distribution, means that with large bounds need many particles for fission sites to occur
+    bounds = [-pitch/2, -pitch/2, -1.0/10., pitch/2, pitch/2, 1.0/10] #fills pitch in x and y but z needs to be set manually, first is lower left location, second is upper right location
     settings.source = openmc.IndependentSource(
         space=openmc.stats.Box(bounds[:3], bounds[3:], only_fissionable=False)
     )
@@ -165,7 +181,7 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
         absorption_mgxs = mgxs_lib.get_mgxs(domain, 'absorption')
         absorption = absorption_mgxs.get_xs(nuclides='sum')
         xsdata.set_absorption(absorption, temperature=temperature)
-
+       
         # ----- scatter matrix -----
         scatter_mgxs = mgxs_lib.get_mgxs(domain, 'nu-scatter matrix')
         scatter = scatter_mgxs.get_xs(nuclides='sum')
