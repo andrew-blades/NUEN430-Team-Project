@@ -1,0 +1,6 @@
+# For PRKEs, these stay constant
+# Group 1 -> Group 6
+BETAS: [0.00021,0.00140,0.00126,0.00252,0.00074,0.00027]
+LAMBDAS: [0.0124,0.0305,0.111,0.301,1.14,3.01]
+N_GROUPS: 6
+MGT: 0.00001
