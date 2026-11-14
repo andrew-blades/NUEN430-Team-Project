@@ -2,6 +2,37 @@
 from mgxs_gen import mgxs_gen
 import numpy as np
 from rag_groups import e_edges
+
+#%%
+#criticality search
+temp_search = 300
+ppm_initial = [30500, 32000]
+search_limit = 50
+tol = 1*10**-3
+sequence = []
+ppm_1 = ppm_initial[0]
+ppm_2 = ppm_initial[1]
+reuse_1 = False
+reuse_2 = False
+for i in range(search_limit):
+
+    ppm_mid = int((ppm_1+ppm_2)/2)
+    sequence.append((int(ppm_1),int(ppm_2)))
+    k_mid = mgxs_gen(e_edges, temp_search, boron_ppm=ppm_mid)
+
+    if np.abs(k_mid-1) < (tol):
+        print(f'ppm path taken with final keff = {k_mid} at ppm = {ppm_mid}:\n{sequence}')
+        break
+    elif k_mid < 1:
+        #ppm_1 unchanged want to reuse keff_1
+        ppm_2 = ppm_mid #ppm too high, cap ppm 
+    elif k_mid > 1:
+        #ppm_2 unchanged want to reuse keff_2
+        ppm_1 = ppm_mid #ppm too low, up ppm
+    if i == search_limit-1:
+        print(f'did not find an acceptable keff in {search_limit} tries\nfinal keff = {k_mid} at ppm = {ppm_mid}')
+        print(f'ppm sequence = {sequence}')
+        
 #%%
 temps = np.array([284, 294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800]) #all available temperatures, no intermediate temps,  make these folders ahead of time
 ppms = np.array([0, 5, 10, 20, 50, 100, 150, 300, 700, 1300, 2500])

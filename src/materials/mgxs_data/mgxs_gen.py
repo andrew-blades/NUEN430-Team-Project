@@ -6,7 +6,7 @@ def fuel_comp_calc(wt_235 = 0.2):
     """takes the weight fraction of 235 in the U-ZrH fuel and returns the composition of the whole fuel"""
     M_235 = 235.043923
     M_238 = 238.050783
-    atom_235 = (0.2/M_235)/((0.2/M_235)+(0.8/M_238))
+    atom_235 = (wt_235/M_235)/((wt_235/M_235)+((1-wt_235)/M_238))
     comp = {}
     comp['U235'] = 1*atom_235 #base composition is 1U 1Zr 1.6-1.74H
     comp['U238'] = 1*(1-atom_235)
@@ -68,14 +68,14 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     # Surfaces
     fuel_cyl = openmc.ZCylinder(r=fuel_radius)
 
-    #xmin = openmc.XPlane(x0=-pitch/2, boundary_type='reflective') #square with pitch as side length
-    #xmax = openmc.XPlane(x0= pitch/2, boundary_type='reflective')
-    #ymin = openmc.YPlane(y0=-pitch/2, boundary_type='reflective')
-    #ymax = openmc.YPlane(y0= pitch/2, boundary_type='reflective')
-    xmin = openmc.XPlane(x0=-100, boundary_type='reflective') #1 m square
-    xmax = openmc.XPlane(x0= 100, boundary_type='reflective')
-    ymin = openmc.YPlane(y0=-100, boundary_type='reflective')
-    ymax = openmc.YPlane(y0= 100, boundary_type='reflective')
+    xmin = openmc.XPlane(x0=-pitch/2, boundary_type='reflective') #square with pitch as side length, simulates one rod srrounded by others
+    xmax = openmc.XPlane(x0= pitch/2, boundary_type='reflective')
+    ymin = openmc.YPlane(y0=-pitch/2, boundary_type='reflective')
+    ymax = openmc.YPlane(y0= pitch/2, boundary_type='reflective')
+    #xmin = openmc.XPlane(x0=-100, boundary_type='reflective') #1 m square
+    #xmax = openmc.XPlane(x0= 100, boundary_type='reflective')
+    #ymin = openmc.YPlane(y0=-100, boundary_type='reflective')
+    #ymax = openmc.YPlane(y0= 100, boundary_type='reflective')
 
     # Regions
     fuel_region = -fuel_cyl #inside fuel cyliner surface
@@ -227,4 +227,8 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     if is_borated:
         mg_lib.export_to_hdf5(f'mgxs/mgxs_{temperature}K/mgxs_{temperature}K_{boron_ppm}ppm.h5')
 
+    k_eff = sp.keff.nominal_value #for use in criticality search
+
     sp.close()
+
+    return k_eff
