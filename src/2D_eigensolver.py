@@ -90,6 +90,8 @@ def build_off_diagonal_scattering_matrix(N:int, id_array:np.ndarray, mgxs:list, 
 #Building LHS matrix
 
 scatter_diags = [m[0].diagonal() for m in mgxs_list] #g->g scattering, extracted once per material rather than indexed per group
+# TODO: #2 Skip h->g pairs with zero scattering in every material and append None instead of building empty sparse blocks.
+# TODO: #3 Replace the per-group-pair loop with block_diag for the within-group blocks plus summed Kronecker products for off-diagonal scattering.
 h_g_arrays = []
 for g in range(G): #recieving group
     g_arrays = []
