@@ -1,12 +1,117 @@
 import numpy as np
 import scipy as sp
+import scipy.sparse as sps
 import cupy as cp
 import cupyx.scipy.sparse as cpsp
 import pprint 
 #import logging
 from materials.mgxs_data.rag_groups import e_edges
 from materials.mgxs_data.mgxs_reader import *
+from meshing.mesh_builder import build_single_rod_mesh
+from solvers.solver_setups import *
 
-mgxs_300_700 = mgxs_read(300, 700)
+N = 25
+#Reading cross section data from h5 file
+water_xs, fuel_xs, edges = mgxs_cont(300, 700, as_list=True)
+mgxs_list = [water_xs, fuel_xs]
+G = len(edges) - 1
+print(G)
 
-pprint.pprint(mgxs_300_700)
+#Setting up material arrays and cell indices
+mat_id_array, h_cell = build_single_rod_mesh(n=N)
+mat_id_array_flattened = mat_id_array.flatten(order='C') #Flattened array of material IDs in column-major order
+k_grid, inner_k, west_k, east_k, north_k, south_k = create_column_major_cell_indices(mat_id_array)
+k_flattened = k_grid.flatten(order='C') #Vector of indices 0->N^2-1
+
+#TODO #1
+#Eventually I want to define a stencil for A, and have the build functions only update the values of A.
+#This way if a value along the pentadiagonal happens to be 0, it gets included as a zero instead of going missing
+#This will be important for interpolation between LHS matrices at different temperatures once they have already been built.
+
+def build_penta_diagonal_matrix(N:int, id_array:np.ndarray, mgxs:list, scatter_diags:list, g:int, h_cell:float):
+    """Builds a penta-diagonal sparse matrix for a given group and material configuration, with reflective (zero-current) boundaries on all outer faces. Only to be used when source group matches the current group (diagonal scattering terms)
+
+    Args:
+        N (int): Number of spatial cells along one dimension (assumes square grid)
+        id_array (np.ndarray): N x N array of material IDs for each cell, in row-major order
+        mgxs (list): List of multi-group cross section data for each material, [scatter, absorption, total, D, ...]. The order of materials should match the IDs in id_array
+        scatter_diags (list): Dense 1D arrays of the g->g scattering cross sections (m[0].diagonal()) for each material, computed once outside the group loop. Same order as mgxs
+        g (int): Index of the current group for which the matrix is being built
+        h_cell (float): Cell length (assumed square cells)
+    Returns:
+        sps.csr_array: Sparse matrix representing the penta-diagonal operator for the given material and cross section data
+    """
+    #mgxs[0] is water = m, m[0] is the scattering matrix, [2] is total, [3] is diffusion coeffs; g is the value at energy group g
+    #Applies to all materials in mgxs list
+    diffusion_coeffs = np.array([material[3][0, g] for material in mgxs]) #the reader returns dense (1, G) row vectors for non-scattering data
+    total_coeffs = np.array([material[2][0, g] for material in mgxs])
+    sig_s_gg_coeffs = np.array([material[g] for material in scatter_diags])
+    # obtain scattering from g->g
+    scattering_g_to_g = sig_s_gg_coeffs[id_array]
+    # obtain removal cross section
+    total = total_coeffs[id_array]
+    removal = ((total-scattering_g_to_g)*h_cell**2).ravel(order='C')
+
+    # obtaining the harmonically averaged diffusion coefficients for the sparse matrix construction
+    applied_D_coeffs = diffusion_coeffs[id_array] #Applies the diffusion coefficients
+    d_hat_x, d_hat_y = harmonic_averager(applied_D_coeffs) # shapes (N, N-1) and (N-1, N)
+
+    #Reflective boundary condition: zero net current through the outer faces, J = -D dphi/dn = 0.
+    #In the finite-volume balance this removes the boundary-face coupling (equivalent to a ghost cell with phi_ghost = phi_cell),
+    #so the boundary face coefficients are zero. This also zeroes the entries that would wrap across rows in the flattened ordering.
+    D_west = np.zeros((N, N)); D_west[:, 1:] = d_hat_x
+    D_east = np.zeros((N, N)); D_east[:, :-1] = d_hat_x
+    D_north = np.zeros((N, N)); D_north[1:, :] = d_hat_y
+    D_south = np.zeros((N, N)); D_south[:-1, :] = d_hat_y
+    positive_diffusion_and_removal = (D_west + D_east + D_north + D_south).ravel(order='C') + removal #Add removal to center diagonal of the sparse matrix
+    D_west, D_east, D_north, D_south = (d.ravel(order='C') for d in (D_west, D_east, D_north, D_south))
+
+    # Construct the sparse matrix using the penta-diagonal entries. Cell (i, j) has k = i*N + j, north is row i-1 (k-N), south is row i+1 (k+N)
+    diagonals = [positive_diffusion_and_removal, -D_west[1:], -D_east[:-1], -D_north[N:], -D_south[:-N]]
+    offsets = [0, -1, 1, -N, N]
+    block_A = sps.diags(diagonals, offsets, shape=(N*N, N*N), format='csr')
+    return block_A
+
+
+def build_off_diagonal_scattering_matrix(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float):
+    #Grab scattering coefficient of h->g for each material
+    sig_s_hg_coeffs = np.array([material[0][g, h] for material in mgxs])
+    sig_s_hg = sig_s_hg_coeffs[id_array].ravel(order='C')
+
+    block_A = sps.diags(-sig_s_hg*h_cell**2, 0, shape=(N*N, N*N), format='csr')
+
+
+    return block_A
+    
+
+
+
+
+#Building LHS matrix
+
+scatter_diags = [m[0].diagonal() for m in mgxs_list] #g->g scattering, extracted once per material rather than indexed per group
+h_g_arrays = []
+for g in range(G): #recieving group
+    g_arrays = []
+    for h in range(G): #source group
+        if g == h:
+            #Build penta diagonal, spatial scattering matrix
+            csr_matrix = build_penta_diagonal_matrix(N, mat_id_array, mgxs_list, scatter_diags, g, h_cell)
+            pass
+        else:
+            #Build off-diagonal scattering matrix
+            csr_matrix = build_off_diagonal_scattering_matrix(N, mat_id_array, mgxs_list, g, h, h_cell)
+            pass
+        #Store the h_g matrix for later use. This is building the rows of the monolithic matrix
+        g_arrays.append(csr_matrix)
+
+    #Add the compiled rows at current group g to overall list
+    h_g_arrays.append(g_arrays)
+
+#Convert the list of block rows into a single monolithic sparse matrix. block_array takes a list of lists (block rows) and places block [g][h] at block-row g, block-column h
+A = sps.block_array(h_g_arrays, format='csr')
+
+
+
+
+
