@@ -50,39 +50,62 @@ def convert_to_sparse(mgxs_dict):
         #------- End of Scattering Matrix ---------
 
         #doing this without a loop to hopefully improve speed
-        new_mgxs_dict[material]['t'] = spp.csc_array([mgxs_dict[material]['total']]) #using csc because in the mgxs_cont function, want row vectors to stack vertically, also means that it has to be backet wrapped to become 2D
-        new_mgxs_dict[material]['a'] = spp.csc_array([mgxs_dict[material]['absorption']])
+        new_mgxs_dict[material]['t'] = np.array([mgxs_dict[material]['total']]) #using csc because in the mgxs_cont function, want row vectors to stack vertically, also means that it has to be backet wrapped to become 2D
+        new_mgxs_dict[material]['a'] = np.array([mgxs_dict[material]['absorption']])
 
-        new_mgxs_dict[material]['D'] = spp.csc_array([1/(3*mgxs_dict[material]['total'])]) #diffusion coefficient with the assumption that D = 1/3E_total since <mu> is unknown
+        new_mgxs_dict[material]['D'] = np.array([1/(3*mgxs_dict[material]['total'])]) #diffusion coefficient with the assumption that D = 1/3E_total since <mu> is unknown
         
         if 'nu-fission' in mgxs_dict[material].keys():
-            new_mgxs_dict[material]['vf'] = spp.csc_array([mgxs_dict[material]['nu-fission']])
-            new_mgxs_dict[material]['f'] = spp.csc_array([mgxs_dict[material]['fission']])
-            new_mgxs_dict[material]['X'] = spp.csc_array([mgxs_dict[material]['chi']])
+            new_mgxs_dict[material]['vf'] = np.array([mgxs_dict[material]['nu-fission']])
+            new_mgxs_dict[material]['f'] = np.array([mgxs_dict[material]['fission']])
+            new_mgxs_dict[material]['X'] = np.array([mgxs_dict[material]['chi']])
 
     return new_mgxs_dict
 
-def mgxs_cont(temp, ppm):
+def mgxs_cont(temp, ppm, as_list:bool = False):
     """Automatically reads the h5 files given a temperature and boron ppm, then combines to into two seperate matrices based on the material and another for the energy edges.
     Returns fuel first and water second. 
     In each material matrix, the format is: scattering = row ∈ [0, n_g), Absorption = row ∈ [n_g], Total = row ∈ [n_g+1], diffusion coefficient = row ∈ [n_g+2],
     if applicable: Fission = row ∈ [n_g+3], χ = row ∈ [n_g+4], nu-fission = row ∈ [n_g+5]  """
     mgxs_dict = convert_to_sparse(mgxs_read(temp, ppm))
 
-    water_cont = spp.vstack([mgxs_dict['Borated water']['s'], 
-                            mgxs_dict['Borated water']['a'], 
-                            mgxs_dict['Borated water']['t'],
-                            mgxs_dict['Borated water']['D']
-                            ])
+    if as_list:
+        water_cont = [mgxs_dict['Borated water']['s'], 
+                      mgxs_dict['Borated water']['a'], 
+                      mgxs_dict['Borated water']['t'],
+                      mgxs_dict['Borated water']['D']
+                      ]
 
-    fuel_cont = spp.vstack([mgxs_dict['U-ZrH fuel']['s'],
-                           mgxs_dict['U-ZrH fuel']['a'],
-                           mgxs_dict['U-ZrH fuel']['t'],
-                           mgxs_dict['U-ZrH fuel']['D'],
-                           mgxs_dict['U-ZrH fuel']['f'],
-                           mgxs_dict['U-ZrH fuel']['X'],
-                           mgxs_dict['U-ZrH fuel']['vf']
-                           ])
+        fuel_cont = [mgxs_dict['U-ZrH fuel']['s'],
+                     mgxs_dict['U-ZrH fuel']['a'],
+                     mgxs_dict['U-ZrH fuel']['t'],
+                     mgxs_dict['U-ZrH fuel']['D'],
+                     mgxs_dict['U-ZrH fuel']['f'],
+                     mgxs_dict['U-ZrH fuel']['X'],
+                     mgxs_dict['U-ZrH fuel']['vf']
+                     ]
+    
+        energy_edges = mgxs_dict['Energies']
+
+        return water_cont, fuel_cont, energy_edges
+
+
+
+    else:
+        water_cont = spp.vstack([mgxs_dict['Borated water']['s'], 
+                                mgxs_dict['Borated water']['a'], 
+                                mgxs_dict['Borated water']['t'],
+                                mgxs_dict['Borated water']['D']
+                                ])
+
+        fuel_cont = spp.vstack([mgxs_dict['U-ZrH fuel']['s'],
+                            mgxs_dict['U-ZrH fuel']['a'],
+                            mgxs_dict['U-ZrH fuel']['t'],
+                            mgxs_dict['U-ZrH fuel']['D'],
+                            mgxs_dict['U-ZrH fuel']['f'],
+                            mgxs_dict['U-ZrH fuel']['X'],
+                            mgxs_dict['U-ZrH fuel']['vf']
+                            ])
     
     energy_edges = mgxs_dict['Energies']
 
