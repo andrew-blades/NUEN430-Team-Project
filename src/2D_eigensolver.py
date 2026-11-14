@@ -20,8 +20,6 @@ print(G)
 #Setting up material arrays and cell indices
 mat_id_array, h_cell = build_single_rod_mesh(n=N)
 mat_id_array_flattened = mat_id_array.flatten(order='C') #Flattened array of material IDs in column-major order
-k_grid, inner_k, west_k, east_k, north_k, south_k = create_column_major_cell_indices(mat_id_array)
-k_flattened = k_grid.flatten(order='C') #Vector of indices 0->N^2-1
 
 #TODO #1
 #Eventually I want to define a stencil for A, and have the build functions only update the values of A.
@@ -79,11 +77,20 @@ def build_off_diagonal_scattering_matrix(N:int, id_array:np.ndarray, mgxs:list, 
     sig_s_hg = sig_s_hg_coeffs[id_array].ravel(order='C')
 
     block_A = sps.diags(-sig_s_hg*h_cell**2, 0, shape=(N*N, N*N), format='csr')
-
-
     return block_A
     
+def build_fission_group(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float):
+    """Builds the fission block F_gh = diag_P(chi_g * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
+    Only the fuel is fissionable, so chi_g is a single scalar and water cells have nu*Sigma_f = 0."""
+    #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
+    nu_sigma_f_coeffs = np.array([material[6][0, h] if len(material) > 6 else 0.0 for material in mgxs])
+    nu_sigma_f = nu_sigma_f_coeffs[id_array].ravel(order='C')
+    #chi_g as a scalar, taken from the fuel (index 5)
+    chi_g = mgxs[1][5][0, g]
 
+    block_F = sps.diags(chi_g*nu_sigma_f*h_cell**2, 0, shape=(N*N, N*N), format='csr')
+
+    return block_F
 
 
 
@@ -92,27 +99,31 @@ def build_off_diagonal_scattering_matrix(N:int, id_array:np.ndarray, mgxs:list, 
 scatter_diags = [m[0].diagonal() for m in mgxs_list] #g->g scattering, extracted once per material rather than indexed per group
 # TODO: #2 Skip h->g pairs with zero scattering in every material and append None instead of building empty sparse blocks.
 # TODO: #3 Replace the per-group-pair loop with block_diag for the within-group blocks plus summed Kronecker products for off-diagonal scattering.
-h_g_arrays = []
+LHS_arrays = np.empty((G, G), dtype=object)
 for g in range(G): #recieving group
-    g_arrays = []
     for h in range(G): #source group
         if g == h:
             #Build penta diagonal, spatial scattering matrix
-            csr_matrix = build_penta_diagonal_matrix(N, mat_id_array, mgxs_list, scatter_diags, g, h_cell)
+            LHS_arrays[g, h] = build_penta_diagonal_matrix(N, mat_id_array, mgxs_list, scatter_diags, g, h_cell)
             pass
         else:
             #Build off-diagonal scattering matrix
-            csr_matrix = build_off_diagonal_scattering_matrix(N, mat_id_array, mgxs_list, g, h, h_cell)
+            LHS_arrays[g, h] = build_off_diagonal_scattering_matrix(N, mat_id_array, mgxs_list, g, h, h_cell)
             pass
-        #Store the h_g matrix for later use. This is building the rows of the monolithic matrix
-        g_arrays.append(csr_matrix)
 
-    #Add the compiled rows at current group g to overall list
-    h_g_arrays.append(g_arrays)
 
 #Convert the list of block rows into a single monolithic sparse matrix. block_array takes a list of lists (block rows) and places block [g][h] at block-row g, block-column h
-A = sps.block_array(h_g_arrays, format='csr')
+A = sps.block_array(LHS_arrays, format='csr')
 
+
+#Building RHS matrix (fission)
+#TODO build F as as one Kronecker product, kron(chi_col, nu_sigma_f_row) with the spatial diagonal, instead of 130,000 separate blocks
+RHS_arrays = np.empty((G, G), dtype=object)
+for g in range(G): #receiving group
+    for h in range(G):
+        RHS_arrays[g, h] = build_fission_group(N, mat_id_array, mgxs_list, g, h, h_cell)
+
+F = sps.block_array(RHS_arrays, format='csr')
 
 
 
