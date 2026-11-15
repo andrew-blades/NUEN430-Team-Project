@@ -41,7 +41,7 @@ def convert_to_sparse(mgxs_dict):
         for i in range(N_groups): #plan is to join a bunch of linspaces together to make the indices
             maxi = mgxs_dict[material]['S:g_max'][i]
             mini = mgxs_dict[material]['S:g_min'][i]
-            intermediate = np.linspace(mini-1,maxi,(maxi-(mini-1)), dtype = 'int32') #openmc outputs with group 1 as highest energy not group 0 so mini-1 fixes that
+            intermediate = np.arange(mini - 1, maxi, dtype=np.int32) #openmc outputs with group 1 as highest energy not group 0 so mini-1 fixes that
             indices = np.concatenate((np.copy(indices),np.copy(intermediate))) #copying because not quite sure how the memory allocation would work here
 
         Es = spp.csr_array((mgxs_dict[material]['S:scatter_matrix'], indices, indptr), shape=(N_groups,N_groups)).T #comes out as [i, j] = Es[i->j] so want the transpose
@@ -53,6 +53,7 @@ def convert_to_sparse(mgxs_dict):
         new_mgxs_dict[material]['t'] = np.array([mgxs_dict[material]['total']]) #using csc because in the mgxs_cont function, want row vectors to stack vertically, also means that it has to be backet wrapped to become 2D
         new_mgxs_dict[material]['a'] = np.array([mgxs_dict[material]['absorption']])
 
+        #FIXME #4 Some diffusion constants get returned as NaN. 
         new_mgxs_dict[material]['D'] = np.array([1/(3*mgxs_dict[material]['total'])]) #diffusion coefficient with the assumption that D = 1/3E_total since <mu> is unknown
         
         if 'nu-fission' in mgxs_dict[material].keys():
