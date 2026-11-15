@@ -1,8 +1,10 @@
-import numpy as np
+﻿import numpy as np
 import scipy as sp
 import scipy.sparse as sps
+import scipy.sparse.linalg as spla
 import cupy as cp
 import cupyx.scipy.sparse as cpsp
+import cupyx.scipy.sparse.linalg as cpspla
 import pprint 
 #import logging
 from materials.mgxs_data.rag_groups import e_edges
@@ -10,15 +12,16 @@ from materials.mgxs_data.mgxs_reader import *
 from meshing.mesh_builder import build_single_rod_mesh
 from solvers.solver_setups import *
 
-N = 25
+N = 100
 #Reading cross section data from h5 file
 water_xs, fuel_xs, edges = mgxs_cont(300, 700, as_list=True)
+print(edges)
 mgxs_list = [water_xs, fuel_xs]
 G = len(edges) - 1
 print(G)
 
 #Setting up material arrays and cell indices
-mat_id_array, h_cell = build_single_rod_mesh(n=N)
+mat_id_array, h_cell = build_single_rod_mesh(n=N, quarter=True)
 mat_id_array_flattened = mat_id_array.flatten(order='C') #Flattened array of material IDs in column-major order
 
 #TODO #1
@@ -114,7 +117,7 @@ for g in range(G): #recieving group
 
 #Convert the list of block rows into a single monolithic sparse matrix. block_array takes a list of lists (block rows) and places block [g][h] at block-row g, block-column h
 A = sps.block_array(LHS_arrays, format='csr')
-
+print(f"finished creating A")
 
 #Building RHS matrix (fission)
 #TODO build F as as one Kronecker product, kron(chi_col, nu_sigma_f_row) with the spatial diagonal, instead of 130,000 separate blocks
@@ -124,7 +127,38 @@ for g in range(G): #receiving group
         RHS_arrays[g, h] = build_fission_group(N, mat_id_array, mgxs_list, g, h, h_cell)
 
 F = sps.block_array(RHS_arrays, format='csr')
+print(f"finished creating F")
 
+#Scaled power iteration for A phi = (1/k) F phi, i.e. k is the dominant eigenvalue of M = A^-1 F.
+#Each step applies M to the unit-norm flux and rescales; the scale factor ||M phi|| converges to k.
+#A_lu = spla.splu(A.tocsc()) #Factorized once, reused every iteration
+print(f"finished factorizing A")
+#FIXME keff is off by ~12% compared to openmc output. This should be investigated
+phi = np.random.rand(G*N*N)
+phi /= np.linalg.norm(phi)
+k = 1.0 #Initial guess for the eigenvalue
+max_iters = 1000
+tol = 1e-6
 
+for it in range(max_iters):
+    k_old = k
+    phi_new = spla.spsolve(A, F @ phi)
+    k = np.linalg.norm(phi_new)
+    phi_new /= k
+    flux_err = np.linalg.norm(phi_new - phi)
+    phi = phi_new
+    #print(f"iter {it}: k = {k:.8f}, flux change = {flux_err:.3e}")
+    if flux_err < tol and abs(k - k_old) < tol:
+        print(f"Converged eigenvalue: {k}")
+        print(f"Converged flux: {phi}")
+        print(f"Converged after {it+1} iterations")
+        break
+    else:
+        if it == max_iters - 1:
+            print(f"Did not converge after {max_iters} iterations")
+            print(f"Last eigenvalue: {k}")
+            print(f"Last flux: {phi}")
+            break
 
+        
 
