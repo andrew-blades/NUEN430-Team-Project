@@ -133,7 +133,7 @@ print(f"finished creating F")
 #Each step applies M to the unit-norm flux and rescales; the scale factor ||M phi|| converges to k.
 #A_lu = spla.splu(A.tocsc()) #Factorized once, reused every iteration
 print(f"finished factorizing A")
-#FIXME keff is off by ~12% compared to openmc output. This should be investigated
+#FIXME #5 keff is off by ~12% compared to openmc output. This should be investigated
 phi = np.random.rand(G*N*N)
 phi /= np.linalg.norm(phi)
 k = 1.0 #Initial guess for the eigenvalue
