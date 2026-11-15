@@ -31,7 +31,7 @@ def build_empty_array(x_dim, y_dim, n):
     return array, hx
 
 
-def build_single_rod_mesh(x_dim=ROD_PITCH, y_dim=ROD_PITCH, n=100):
+def build_single_rod_mesh(x_dim=ROD_PITCH, y_dim=ROD_PITCH, n=100, quarter=False):
     """
     Build a 2D mesh for a single rod within a specified domain.
 
@@ -39,12 +39,27 @@ def build_single_rod_mesh(x_dim=ROD_PITCH, y_dim=ROD_PITCH, n=100):
     x_dim (float): The length of the domain in the x-direction.
     y_dim (float): The length of the domain in the y-direction.
     n (int): The number of divisions in both x and y directions. 
+    quarter (bool): If True, build and return the fourth quadrant.
 
     Returns:
     array (ndarray): The nxn 2D array representing the mesh, with the rod region marked.
     hx (float): The spacing in the x-direction (and y-direction, since spacing is equal).
 
     """
+    if quarter:
+        x_dim /= 2
+        y_dim /= 2
+        array, hx = build_empty_array(x_dim, y_dim, n)
+        rod_radius = ROD_DIAMETER / 2
+        cx, cy = x_dim / 2, y_dim / 2
+        for i in range(n):
+            for j in range(n):
+                x = (i+0.5) * hx
+                y = (j + 0.5) * hx
+                if (x)**2 + (y)**2 <= rod_radius**2:
+                    array[i, j] = 1.0
+        return array.astype(int), hx
+
     array, hx = build_empty_array(x_dim, y_dim, n)
     rod_radius = ROD_DIAMETER / 2
     cx, cy = x_dim / 2, y_dim / 2
@@ -52,8 +67,8 @@ def build_single_rod_mesh(x_dim=ROD_PITCH, y_dim=ROD_PITCH, n=100):
     #Used AI, verified visually
     for i in range(n):
         for j in range(n):
-            x = i * hx
-            y = j * hx
+            x = (i + 0.5) * hx
+            y = (j + 0.5) * hx
             if (x - cx)**2 + (y - cy)**2 <= rod_radius**2:
                 array[i, j] = 1.0
     return array.astype(int), hx
@@ -86,7 +101,9 @@ def _test_print_rod_mesh():
 
 
 if __name__ == "__main__":
-    _test_print_rod_mesh()
+    #_test_print_rod_mesh()
+    rod_mesh_quarter, hx = build_single_rod_mesh(ROD_PITCH, ROD_PITCH, 50, quarter=False)
+    pretty_print_mesh(rod_mesh_quarter)
 
 
 
