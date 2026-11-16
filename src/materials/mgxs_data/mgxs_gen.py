@@ -47,7 +47,7 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
         # Borated Water
         water = openmc.model.borated_water(
             boron_ppm=boron_ppm,
-            temperature=temperature,  # K
+            temperature=300,  # K, want to use a fixed temperature for this project
             pressure=0.1013     # MPa
         )
         water.name = 'Borated water'
@@ -60,7 +60,7 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     ###############################################################################
 
     # Fuel radius [cm]
-    fuel_radius = 1/10 #2 mm diameter
+    fuel_radius = 1.9 #38 mm (3.8 cm) diameter
 
     # Half-pitch of square cell [cm]
     pitch = fuel_radius * 2 * 1.22 #P/D ratio of 1.22
@@ -68,14 +68,10 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     # Surfaces
     fuel_cyl = openmc.ZCylinder(r=fuel_radius)
 
-    xmin = openmc.XPlane(x0=-pitch/2, boundary_type='reflective') #square with pitch as side length, simulates one rod srrounded by others
+    xmin = openmc.XPlane(x0=-pitch/2, boundary_type='reflective') #square with pitch as side length, simulates one rod surrounded by others due to reflective boundary, reflec also needed to not have a purely fast spectrum
     xmax = openmc.XPlane(x0= pitch/2, boundary_type='reflective')
     ymin = openmc.YPlane(y0=-pitch/2, boundary_type='reflective')
     ymax = openmc.YPlane(y0= pitch/2, boundary_type='reflective')
-    #xmin = openmc.XPlane(x0=-100, boundary_type='reflective') #1 m square
-    #xmax = openmc.XPlane(x0= 100, boundary_type='reflective')
-    #ymin = openmc.YPlane(y0=-100, boundary_type='reflective')
-    #ymax = openmc.YPlane(y0= 100, boundary_type='reflective')
 
     # Regions
     fuel_region = -fuel_cyl #inside fuel cyliner surface
@@ -140,7 +136,6 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     ]
 
     # Add tallies needed to compute MGXS
-    #mgxs_lib.check_library_for_openmc_mgxs()
     mgxs_lib.build_library()
 
     # Merge MGXS tallies into model tallies
@@ -155,7 +150,6 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
     sp = openmc.StatePoint('statepoint.50.h5')  # adjust to your last batch file
 
     mgxs_lib.load_from_statepoint(sp)
-    #mgxs_lib.build_hdf5_store(filename='mgxs.h5')
 
     # Use the same energy groups already attached to mgxs_lib
     groups = mgxs_lib.energy_groups
