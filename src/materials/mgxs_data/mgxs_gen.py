@@ -14,7 +14,7 @@ def fuel_comp_calc(wt_235 = 0.2):
     comp['H'] = 1.6 #1.6 H to Zr ratio from https://www.nrc.gov/docs/ML1211/ML12110A116.pdf
     return comp
 
-def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500, wt_235 = 0.2):
+def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500, wt_235 = 0.2, to_file = True):
     """Exports mgxs of U-ZrH and borated water at a given temperature and boron concentration,\n all files are written to a folder named mgxs_[temperature]K with a file name mgxs_[temperature]K_[boron concentration]ppm.h5\n\n
     energy_edges: edges of the energy groups, must be provided;\n 
     temperature: Kelvin, controls the temperature of the fuel and water that the cross sections are given at, if given temperature is not on the built-in library points, interpolation is used;\n
@@ -212,14 +212,15 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
         mg_lib.add_xsdata(xsdata)
 
     # Export full OpenMC MG library with groups + temperature metadata
-    folder_path = Path(f'mgxs/mgxs_{temperature}K')
-    if not folder_path.exists():
-        folder_path.mkdir(parents=True, exist_ok=True)
+    if to_file: #added this condition to avoid bombing computer for with large searches
+        folder_path = Path(f'mgxs/mgxs_{temperature}K')
+        if not folder_path.exists():
+            folder_path.mkdir(parents=True, exist_ok=True)
 
-    if not is_borated:
-        mg_lib.export_to_hdf5(f'mgxs/mgxs_{temperature}K/mgxs_{temperature}K.h5')
-    if is_borated:
-        mg_lib.export_to_hdf5(f'mgxs/mgxs_{temperature}K/mgxs_{temperature}K_{boron_ppm}ppm.h5')
+        if not is_borated:
+            mg_lib.export_to_hdf5(f'mgxs/mgxs_{temperature}K/mgxs_{temperature}K.h5')
+        if is_borated:
+            mg_lib.export_to_hdf5(f'mgxs/mgxs_{temperature}K/mgxs_{temperature}K_{boron_ppm}ppm.h5')
 
     k_eff = sp.keff.nominal_value #for use in criticality search
 
