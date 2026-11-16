@@ -1,12 +1,16 @@
 #%%
 from mgxs_gen import mgxs_gen
 import numpy as np
-from rag_groups import e_edges
+#from rag_groups import e_edges
+import matplotlib.pyplot as plt
+import scipy as sp
 
+e_edges = energy_edges=[0.025, 1, 10, 10**6, 10**7]
+#%%
 #%%
 #criticality search
 temp_search = 300
-ppm_initial = [30500, 32000]
+ppm_initial = [16000, 18000]
 search_limit = 50
 tol = 1*10**-3
 sequence = []
@@ -40,3 +44,22 @@ for temp in temps:
     for ppm in ppms:
         mgxs_gen(energy_edges=e_edges,temperature=temp, boron_ppm = ppm)
 print('FINISHED')
+
+#%%
+search_ppms = np.linspace(12000, 23000, 200)
+keffs = np.zeros_like(search_ppms, dtype = 'float64')
+for i, ppm in enumerate(search_ppms):
+    keffs[i] = mgxs_gen(energy_edges=e_edges,temperature=300, boron_ppm = ppm, to_file=False)
+#%%
+react = (keffs-1)/keffs
+fit = sp.stats.linregress(search_ppms,react)
+fit_plot = fit[0]*search_ppms + fit[1]
+fig,ax = plt.subplots()
+ax.plot(search_ppms, react)
+ax.plot(search_ppms, fit_plot, label = f'{fit[0]:.4e}x + {fit[1]:.4e}')
+ax.set_xlabel('Boron ppm')
+ax.set_ylabel('Reactivity')
+ax.set_title('300K')
+ax.legend()
+ax.grid()
+# %%
