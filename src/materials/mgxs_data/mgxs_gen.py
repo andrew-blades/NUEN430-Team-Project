@@ -14,8 +14,8 @@ def fuel_comp_calc(wt_235 = 0.2):
     comp['H'] = 1.6 #1.6 H to Zr ratio from https://www.nrc.gov/docs/ML1211/ML12110A116.pdf
     return comp
 
-def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500, wt_235 = 0.2, to_file = True):
-    """Exports mgxs of U-ZrH and borated water at a given temperature and boron concentration,\n all files are written to a folder named mgxs_[temperature]K with a file name mgxs_[temperature]K_[boron concentration]ppm.h5\n\n
+def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm = 500, wt_235 = 0.2, to_file = True, water_temperature = 300):
+    """Exports mgxs of U-ZrH and borated water at a given temperature and boron concentration,\n all files are written to a folder named mgxs_[fuel_temperature]K with a file name mgxs_[fuel_temperature]K_[boron_ppm]ppm.h5\n\n
     energy_edges: edges of the energy groups, must be provided;\n 
     temperature: Kelvin, controls the temperature of the fuel and water that the cross sections are given at, if given temperature is not on the built-in library points, interpolation is used;\n
     is_borated: determines whether the class 'openmc.model.borated_water' should be used, recommended to leave at True and use 0 ppm if wanting unborated water, for consistency;\n
@@ -26,7 +26,7 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
 
     # U-ZrH fuel
     fuel_comp = fuel_comp_calc(wt_235)
-    fuel = openmc.Material(name='U-ZrH fuel')
+    fuel = openmc.Material(name='U-ZrH fuel', temperature = fuel_temperature)
     fuel.set_density('g/cm3', 6.55)
 
     fuel.add_nuclide('U235', fuel_comp['U235'])
@@ -47,7 +47,7 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
         # Borated Water
         water = openmc.model.borated_water(
             boron_ppm=boron_ppm,
-            temperature=300,  # K, want to use a fixed temperature for this project
+            temperature=water_temperature,  # K, want to use a fixed temperature for this project
             pressure=0.1013     # MPa
         )
         water.name = 'Borated water'
@@ -149,78 +149,80 @@ def mgxs_gen(energy_edges, temperature = 300, is_borated = True, boron_ppm = 500
 
     sp = openmc.StatePoint('statepoint.50.h5')  # adjust to your last batch file
 
-    mgxs_lib.load_from_statepoint(sp)
+    if to_file: #added this condition to avoid bombing computer for no reason with large searches
 
-    # Use the same energy groups already attached to mgxs_lib
-    groups = mgxs_lib.energy_groups
+        mgxs_lib.load_from_statepoint(sp)
 
-    # Create OpenMC MG-mode library
-    mg_lib = openmc.MGXSLibrary(groups)
+        # Use the same energy groups already attached to mgxs_lib
+        groups = mgxs_lib.energy_groups
 
-    for domain in mgxs_lib.domains:
-        # Name each XSdata after the domain
-        name = getattr(domain, 'name', None)
-        xsdata = openmc.XSdata(name=name, energy_groups=groups)
-        xsdata.temperatures = [temperature]
+        # Create OpenMC MG-mode library
+        mg_lib = openmc.MGXSLibrary(groups)
 
-        # Set scattering order if needed
-        xsdata.order = mgxs_lib.legendre_order
+        for domain in mgxs_lib.domains:
+            # Name each XSdata after the domain
+            name = getattr(domain, 'name', None)
+            temperature = getattr(domain, 'temperature', None)
+            xsdata = openmc.XSdata(name=name, energy_groups=groups)
+            xsdata.temperatures = [temperature]
 
-        # ----- total -----
-        total_mgxs = mgxs_lib.get_mgxs(domain, 'total')
-        total = total_mgxs.get_xs(nuclides='sum')
-        xsdata.set_total(total, temperature=temperature)
+            # Set scattering order if needed
+            xsdata.order = mgxs_lib.legendre_order
 
-        # ----- absorption -----
-        absorption_mgxs = mgxs_lib.get_mgxs(domain, 'absorption')
-        absorption = absorption_mgxs.get_xs(nuclides='sum')
-        xsdata.set_absorption(absorption, temperature=temperature)
-       
-        # ----- scatter matrix -----
-        scatter_mgxs = mgxs_lib.get_mgxs(domain, 'nu-scatter matrix')
-        scatter = scatter_mgxs.get_xs(nuclides='sum')
+            # ----- total -----
+            total_mgxs = mgxs_lib.get_mgxs(domain, 'total')
+            total = total_mgxs.get_xs(nuclides='sum')
+            xsdata.set_total(total, temperature=temperature)
 
-        # Depending on version, shape may need adjustment.
-        # OpenMC XSdata expects [G, G, order+1]
-        scatter = np.asarray(scatter)
+            # ----- absorption -----
+            absorption_mgxs = mgxs_lib.get_mgxs(domain, 'absorption')
+            absorption = absorption_mgxs.get_xs(nuclides='sum')
+            xsdata.set_absorption(absorption, temperature=temperature)
 
-        if scatter.ndim == 2:
-            # Promote isotropic scattering to shape [G, G, 1]
-            scatter = scatter[:, :, np.newaxis]
+            # ----- scatter matrix -----
+            scatter_mgxs = mgxs_lib.get_mgxs(domain, 'nu-scatter matrix')
+            scatter = scatter_mgxs.get_xs(nuclides='sum')
 
-        xsdata.set_scatter_matrix(scatter, temperature=temperature)
+            # Depending on version, shape may need adjustment.
+            # OpenMC XSdata expects [G, G, order+1]
+            scatter = np.asarray(scatter)
 
-        # ----- fission data, if present -----
-        mgxs_types = set(mgxs_lib.mgxs_types)
+            if scatter.ndim == 2:
+                # Promote isotropic scattering to shape [G, G, 1]
+                scatter = scatter[:, :, np.newaxis]
 
-        if 'nu-fission' in mgxs_types:
-            nu_fission_mgxs = mgxs_lib.get_mgxs(domain, 'nu-fission')
-            nu_fission = nu_fission_mgxs.get_xs(nuclides='sum')
-            xsdata.set_nu_fission(nu_fission, temperature=temperature)
+            xsdata.set_scatter_matrix(scatter, temperature=temperature)
 
-        if 'fission' in mgxs_types:
-            fission_mgxs = mgxs_lib.get_mgxs(domain, 'fission')
-            fission = fission_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
-            xsdata.set_fission(fission, temperature=temperature)
+            # ----- fission data, if present -----
+            mgxs_types = set(mgxs_lib.mgxs_types)
 
-        if 'chi' in mgxs_types:
-            chi_mgxs = mgxs_lib.get_mgxs(domain, 'chi')
-            chi = chi_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
-            xsdata.set_chi(chi, temperature=temperature)
+            if 'nu-fission' in mgxs_types:
+                nu_fission_mgxs = mgxs_lib.get_mgxs(domain, 'nu-fission')
+                nu_fission = nu_fission_mgxs.get_xs(nuclides='sum')
+                xsdata.set_nu_fission(nu_fission, temperature=temperature)
 
-        # Add to library
-        mg_lib.add_xsdata(xsdata)
+            if 'fission' in mgxs_types:
+                fission_mgxs = mgxs_lib.get_mgxs(domain, 'fission')
+                fission = fission_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
+                xsdata.set_fission(fission, temperature=temperature)
 
-    # Export full OpenMC MG library with groups + temperature metadata
-    if to_file: #added this condition to avoid bombing computer for with large searches
-        folder_path = Path(f'mgxs/mgxs_{temperature}K')
+            if 'chi' in mgxs_types:
+                chi_mgxs = mgxs_lib.get_mgxs(domain, 'chi')
+                chi = chi_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
+                xsdata.set_chi(chi, temperature=temperature)
+
+            # Add to library
+            mg_lib.add_xsdata(xsdata)
+
+        # Export full OpenMC MG library with groups + temperature metadata
+        folder_path = Path(f'mgxs/mgxs_{fuel_temperature}K')
         if not folder_path.exists():
             folder_path.mkdir(parents=True, exist_ok=True)
 
         if not is_borated:
-            mg_lib.export_to_hdf5(f'mgxs/mgxs_{temperature}K/mgxs_{temperature}K.h5')
+            mg_lib.export_to_hdf5(f'mgxs/mgxs_{fuel_temperature}K/mgxs_{fuel_temperature}K.h5')
         if is_borated:
-            mg_lib.export_to_hdf5(f'mgxs/mgxs_{temperature}K/mgxs_{temperature}K_{boron_ppm}ppm.h5')
+            mg_lib.export_to_hdf5(f'mgxs/mgxs_{fuel_temperature}K/mgxs_{fuel_temperature}K_{boron_ppm}ppm.h5')
 
     k_eff = sp.keff.nominal_value #for use in criticality search
 
