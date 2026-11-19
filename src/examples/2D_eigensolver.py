@@ -1,12 +1,20 @@
-﻿import numpy as np
+﻿import sys
+from pathlib import Path
+import numpy as np
 import scipy as sp
 import scipy.sparse as sps
+
+script_dir = Path(__file__).resolve().parent.parent
+if str(script_dir) not in sys.path:
+    sys.path.insert(0, str(script_dir))
+
 #import logging
 from materials.mgxs_data.rag_groups import e_edges
 from materials.mgxs_data.mgxs_reader import *
 from meshing.mesh_builder import build_single_rod_mesh
 from solvers.solver_setups import *
 from solvers.diffusion_setups import *
+
 
 N = 50
 #Reading cross section data from h5 file
