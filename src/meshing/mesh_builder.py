@@ -1,10 +1,11 @@
 import numpy as np
 import yaml
+from pathlib import Path
 
 #Loading constants
 ROD_DIAMETER = None
 ROD_PITCH = None
-with open("src/meshing/dimensions.yaml", "r") as f:
+with (Path(__file__).resolve().parent / "dimensions.yaml").open("r") as f:
     dims = yaml.safe_load(f)
     ROD_DIAMETER = dims["rod_diameter"]
     ROD_PITCH = dims["rod_pitch"]

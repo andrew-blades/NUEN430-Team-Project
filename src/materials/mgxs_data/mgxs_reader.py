@@ -1,11 +1,18 @@
 import h5py
 import numpy as np
 import scipy.sparse as spp
+from pathlib import Path
 
 def mgxs_read(fuel_temp, ppm):
     """Read data from an h5 file with the filepath mgxs_{temp}K/mgxs_{temp}K_{ppm}ppm.h5, provide a FUEL temperature and boron ppm"""
     mgxs_dict = {}
-    with h5py.File(f"src/materials/mgxs_data/mgxs/mgxs_{fuel_temp}K/mgxs_{fuel_temp}K_{ppm}ppm.h5", "r") as mgxs_file:
+    mgxs_path = (
+        Path(__file__).resolve().parent
+        / "mgxs"
+        / f"mgxs_{fuel_temp}K"
+        / f"mgxs_{fuel_temp}K_{ppm}ppm.h5"
+    )
+    with h5py.File(mgxs_path, "r") as mgxs_file:
         for material in mgxs_file.keys():
             mgxs_dict[material] = {} #want nested dictionaries
 
