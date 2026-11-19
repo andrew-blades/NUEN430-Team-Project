@@ -19,7 +19,7 @@ rod_mesh_flattened = rod_mesh.ravel(order='C')
 thermo_props = create_thermoprop_dense_matrices(rod_mesh, ["density", "specific_heat", "thermal_conductivity"], "src/materials/thermophysical.yaml")
 k = thermo_props[2]
 
-heat_generation_key = np.asarray([0,3.5e8]) #W/m^3, to be masked onto rod_mesh
+heat_generation_key = np.asarray([0,30]) #W/m^3, to be masked onto rod_mesh
 volumetric_heat_gen_map = heat_generation_key[rod_mesh]
 vol_heat_flattened = volumetric_heat_gen_map.ravel(order='C')
 
@@ -89,11 +89,8 @@ b[fixed_k] = T_BOUNDARY
 T = sp.sparse.linalg.spsolve(A, b)
 T_min = np.min(T[rod_k])
 T_max = np.max(T[rod_k])
-true_min = 300
-true_max = 304.86111
-print(f"Error min temperature in rod: {T_min - true_min}")
-print(f"Error max temperature in rod: {T_max - true_max}")
-
+print(f"Max temperature in rod: {T_max}")
+print(f"Min temperature in rod: {T_min}")
 
 
 # Reshape the solution back to the 2D mesh
@@ -111,7 +108,7 @@ T_2D = T.reshape(rod_mesh.shape)
 
 
 # #heat map
-# import matplotlib.pyplot as plt
-# plt.imshow(T_2D, origin='lower', cmap='hot', interpolation='nearest')
-# plt.colorbar(label='Temperature (K)')
-# plt.show()
+import matplotlib.pyplot as plt
+plt.imshow(T_2D, origin='lower', cmap='hot', interpolation='nearest')
+plt.colorbar(label='Temperature (K)')
+plt.show()
