@@ -118,9 +118,3 @@ def mgxs_temp_conbi(temps, ppm = 0):
         xs_fuel_1 = spp.vstack([xs_fuel_1.copy(), xs_fuel_2.copy()])
 
     return xs_water_1, xs_fuel_1, energies
-
-
-
-
-xs_cont_water, xs_cont_fuel, cont_energies = mgxs_cont(350, 17500)
-
