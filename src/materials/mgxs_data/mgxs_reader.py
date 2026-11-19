@@ -93,15 +93,21 @@ def mgxs_temp_conbi(temps, ppm = 0):
     """Accepts a list or vector of FUEL temperatures and a single boron ppm value, returns a single matrix for all water cross sections at given temperatures 
     (note: water is always at 300K but due to the flux averaging it still changes when the fuel temperature changes) and ppm,
     and a single matrix of all fuel cross sections at the given temperatures.
+    
     For water: format is temp i maps to rows [i・(n_g+3) , (i+1)・(n_g+3) )  with initial i = 0
-        scattering maps to rows [i・(n_g+3), (i・(n_g+3)) + n_g ) ex: temp 3 scattering with 4 groups maps to [30, 34)
-        absorption maps to row [(i・(n_g+3)) + n_g] ex: temp 3 absorption with 4 groups maps to [34]
-        total maps to row [(i・(n_g+3)) + n_g + 1] ex: temp 3 total with 4 groups maps to [35]
-        D maps to row [(i・(n_g+3)) + n_g + 1] ex: temp 3 D with 4 groups maps to [36]
+        scattering maps to rows [i・(n_g+3), (i・(n_g+3)) + n_g ) ex: temp 3 scattering with 4 groups maps to [21, 25)
+        absorption maps to row [(i・(n_g+3)) + n_g] ex: temp 3 absorption with 4 groups maps to [25]
+        total maps to row [(i・(n_g+3)) + n_g + 1] ex: temp 3 total with 4 groups maps to [26]
+        D maps to row [(i・(n_g+3)) + n_g + 1] ex: temp 3 D with 4 groups maps to [27]
+
     For fuel: format is temp i maps to rows [i・(n_g+6), (i+1)・(n_g+6) ) with initial i = 0
-        fission maps to row [(i・(n_g+3)) + n_g + 3] ex: temp 3 fission with 4 groups maps to [37]
-        nu-fission maps to row [(i・(n_g+3)) + n_g + 4] ex: temp 3 nu-fission with 4 groups maps to [38]
-        X maps to row [(i・(n_g+3)) + n_g + 5] ex: temp 3 X with 4 groups maps to [39]"""
+        scattering maps to rows [i・(n_g+6), (i・(n_g+3)) + n_g ) ex: temp 3 scattering with 4 groups maps to [30, 34)
+        absorption maps to row [(i・(n_g+6)) + n_g] ex: temp 3 absorption with 4 groups maps to [34]
+        total maps to row [(i・(n_g+6)) + n_g + 1] ex: temp 3 total with 4 groups maps to [35]
+        D maps to row [(i・(n_g+3)) + n_g + 1] ex: temp 3 D with 4 groups maps to [36]
+        fission maps to row [(i・(n_g+6)) + n_g + 3] ex: temp 3 fission with 4 groups maps to [37]
+        X maps to row [(i・(n_g+6)) + n_g + 4] ex: temp 3 X with 4 groups maps to [38]
+        nu-fission maps to row [(i・(n_g+6)) + n_g + 5] ex: temp 3 nu-fission with 4 groups maps to [39]"""
 
     if len(temps) == 1: return mgxs_cont(temps, ppm)
 
