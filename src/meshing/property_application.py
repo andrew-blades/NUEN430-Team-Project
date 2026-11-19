@@ -11,17 +11,33 @@ def _extract_thermophysical_properties(materials):
     materials (dict): Dictionary containing material properties.
 
     Returns:
-    tuple: A tuple containing material names [list], densities [np.ndarray], specific heats [np.ndarray], and thermal conductivities [np.ndarray].
+    tuple: Material names, densities in kg/cm^3, specific heats in J/kg-C,
+    and thermal conductivities in W/cm-C.
     """
+    unit_factors = {
+        "density": {"kg/m^3": 1e-6, "kg/cm^3": 1.0},
+        "Cp": {"J/kg-C": 1.0},
+        "thermal_conductivity": {"W/m-C": 1e-2, "W/cm-C": 1.0},
+    }
+
+    def property_value(material_name, props, property_name):
+        property_data = props[property_name]
+        units = property_data["units"]
+        if units not in unit_factors[property_name]:
+            raise ValueError(
+                f"Unsupported units {units!r} for {property_name} in {material_name}"
+            )
+        return float(property_data["value"]) * unit_factors[property_name][units]
+
     material_names = list(materials)
     densities = np.array(
-        [float(props["density"]["value"]) for props in materials.values()]
+        [property_value(name, props, "density") for name, props in materials.items()]
     )
     specific_heats = np.array(
-        [float(props["Cp"]["value"]) for props in materials.values()]
+        [property_value(name, props, "Cp") for name, props in materials.items()]
     )
     thermal_conductivities = np.array(
-        [float(props["thermal_conductivity"]["value"]) for props in materials.values()]
+        [property_value(name, props, "thermal_conductivity") for name, props in materials.items()]
     )
     return material_names, densities, specific_heats, thermal_conductivities
 
@@ -36,7 +52,8 @@ def create_thermoprop_dense_matrices(template:np.ndarray, property_list: list, t
     thermoprop_path (str): Path to the YAML file containing material properties.
 
     Returns:
-    list: A list of dense matrices corresponding to the specified properties.
+    list: Dense matrices in the requested order. Density is in kg/cm^3,
+    specific heat in J/kg-C, and thermal conductivity in W/cm-C.
     """
     with open(thermoprop_path, "r") as f:
         materials = yaml.safe_load(f)
