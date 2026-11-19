@@ -38,19 +38,22 @@ for i in range(search_limit):
         print(f'ppm sequence = {sequence}')
         
 #%%
-temps = np.array([284, 294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800]) #all available temperatures, no intermediate temps,  make these folders ahead of time
-ppms = np.array([0, 5, 10, 20, 50, 100, 150, 300, 700, 1300, 2500])
+#bulk file generation
+temps = np.array([294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200]) #all available temperatures, no intermediate temps,  make these folders ahead of time
+ppms = np.array([17000, 17500, 18000])
 for temp in temps:
     for ppm in ppms:
-        mgxs_gen(energy_edges=e_edges,temperature=temp, boron_ppm = ppm)
+        mgxs_gen(energy_edges=e_edges,fuel_temperature=temp, boron_ppm = ppm)
 print('FINISHED')
 
 #%%
+#part 1 of reactivity vs ppm
 search_ppms = np.linspace(12000, 23000, 200)
 keffs = np.zeros_like(search_ppms, dtype = 'float64')
 for i, ppm in enumerate(search_ppms):
-    keffs[i] = mgxs_gen(energy_edges=e_edges,temperature=300, boron_ppm = ppm, to_file=False)
+    keffs[i] = mgxs_gen(energy_edges=e_edges,fuel_temperature=300, boron_ppm = ppm, to_file=False)
 #%%
+#part 2 of reactivity vs ppm
 react = (keffs-1)/keffs
 fit = sp.stats.linregress(search_ppms,react)
 fit_plot = fit[0]*search_ppms + fit[1]
@@ -62,4 +65,5 @@ ax.set_ylabel('Reactivity')
 ax.set_title('300K')
 ax.legend()
 ax.grid()
+
 # %%
