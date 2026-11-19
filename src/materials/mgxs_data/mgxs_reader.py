@@ -2,21 +2,23 @@ import h5py
 import numpy as np
 import scipy.sparse as spp
 
-def mgxs_read(temp, ppm):
-    """Read data from an h5 file with the filepath mgxs_{temp}K/mgxs_{temp}K_{ppm}ppm.h5, provide a temperature and boron ppm"""
+def mgxs_read(fuel_temp, ppm):
+    """Read data from an h5 file with the filepath mgxs_{temp}K/mgxs_{temp}K_{ppm}ppm.h5, provide a FUEL temperature and boron ppm"""
     mgxs_dict = {}
-    with h5py.File(f"mgxs/mgxs_{temp}K/mgxs_{temp}K_{ppm}ppm.h5", "r") as mgxs_file:
+    with h5py.File(f"mgxs/mgxs_{fuel_temp}K/mgxs_{fuel_temp}K_{ppm}ppm.h5", "r") as mgxs_file:
         for material in mgxs_file.keys():
             mgxs_dict[material] = {} #want nested dictionaries
 
-            for key in mgxs_file[f"{material}/{temp}K"].keys():
+            temp = list(mgxs_file[f"{material}"].keys())[0] #since the materials have different temperatures this must be read for the loop to know where to look
+
+            for key in mgxs_file[f"{material}/{temp}"].keys():
                 try:
-                    mgxs_dict[material][key] = mgxs_file[f"{material}/{temp}K/{key}"][:]
+                    mgxs_dict[material][key] = mgxs_file[f"{material}/{temp}/{key}"][:]
                 except TypeError: #scatter has nested items so needs to be skipped
                     continue
-            mgxs_dict[material][f'S:scatter_matrix'] = mgxs_file[f"{material}/{temp}K/scatter_data/scatter_matrix"][:] #only 1 legendre order
-            mgxs_dict[material][f'S:g_max'] = mgxs_file[f"{material}/{temp}K/scatter_data/g_max"][:]
-            mgxs_dict[material][f'S:g_min'] = mgxs_file[f"{material}/{temp}K/scatter_data/g_min"][:]
+            mgxs_dict[material][f'S:scatter_matrix'] = mgxs_file[f"{material}/{temp}/scatter_data/scatter_matrix"][:] #only 1 legendre order
+            mgxs_dict[material][f'S:g_max'] = mgxs_file[f"{material}/{temp}/scatter_data/g_max"][:]
+            mgxs_dict[material][f'S:g_min'] = mgxs_file[f"{material}/{temp}/scatter_data/g_min"][:]
 
         mgxs_dict['Energies'] = np.flip(mgxs_file.attrs['group structure']) #highest first
 
@@ -37,28 +39,27 @@ def convert_to_sparse(mgxs_dict):
 
         num_entries = np.cumsum(np.array(mgxs_dict[material]['S:g_max']) - np.array(mgxs_dict[material]['S:g_min']) + 1, dtype = 'int32')
         indptr = np.insert(num_entries, 0, 0) #prepending 0 by inserting at pos 0 to make the final ptr array
-        indices = np.array([]) #empty to allow for the first concatenation
+        indices = np.array([], dtype = 'int32') #empty to allow for the first concatenation
         for i in range(N_groups): #plan is to join a bunch of linspaces together to make the indices
             maxi = mgxs_dict[material]['S:g_max'][i]
             mini = mgxs_dict[material]['S:g_min'][i]
-            intermediate = np.linspace(mini-1,maxi,(maxi-(mini-1)), dtype = 'int32') #openmc outputs with group 1 as highest energy not group 0 so mini-1 fixes that
+            intermediate = np.arange(mini-1,maxi, dtype = 'int32') #openmc outputs with group 1 as highest energy not group 0 so mini-1 fixes that
             indices = np.concatenate((np.copy(indices),np.copy(intermediate))) #copying because not quite sure how the memory allocation would work here
-
+        
         Es = spp.csr_array((mgxs_dict[material]['S:scatter_matrix'], indices, indptr), shape=(N_groups,N_groups)).T #comes out as [i, j] = Es[i->j] so want the transpose
-
+        
         new_mgxs_dict[material]['s'] = Es
         #------- End of Scattering Matrix ---------
 
         #doing this without a loop to hopefully improve speed
-        new_mgxs_dict[material]['t'] = spp.csc_array([mgxs_dict[material]['total']]) #using csc because in the mgxs_cont function, want row vectors to stack vertically, also means that it has to be backet wrapped to become 2D
-        new_mgxs_dict[material]['a'] = spp.csc_array([mgxs_dict[material]['absorption']])
-
-        new_mgxs_dict[material]['D'] = spp.csc_array([1/(3*mgxs_dict[material]['total'])]) #diffusion coefficient with the assumption that D = 1/3E_total since <mu> is unknown
+        new_mgxs_dict[material]['t'] = spp.csr_array(mgxs_dict[material]['total'])
+        new_mgxs_dict[material]['a'] = spp.csr_array(mgxs_dict[material]['absorption'])
+        new_mgxs_dict[material]['D'] = spp.csr_array(1/(3*mgxs_dict[material]['total'])) #diffusion coefficient with the assumption that D = 1/3E_total since <mu> is unknown
         
         if 'nu-fission' in mgxs_dict[material].keys():
-            new_mgxs_dict[material]['vf'] = spp.csc_array([mgxs_dict[material]['nu-fission']])
-            new_mgxs_dict[material]['f'] = spp.csc_array([mgxs_dict[material]['fission']])
-            new_mgxs_dict[material]['X'] = spp.csc_array([mgxs_dict[material]['chi']])
+            new_mgxs_dict[material]['vf'] = spp.csr_array(mgxs_dict[material]['nu-fission'])
+            new_mgxs_dict[material]['f'] = spp.csr_array(mgxs_dict[material]['fission'])
+            new_mgxs_dict[material]['X'] = spp.csr_array(mgxs_dict[material]['chi'])
 
     return new_mgxs_dict
 
@@ -73,7 +74,7 @@ def mgxs_cont(temp, ppm):
                             mgxs_dict['Borated water']['a'], 
                             mgxs_dict['Borated water']['t'],
                             mgxs_dict['Borated water']['D']
-                            ])
+                            ], format = 'csr')
 
     fuel_cont = spp.vstack([mgxs_dict['U-ZrH fuel']['s'],
                            mgxs_dict['U-ZrH fuel']['a'],
@@ -82,17 +83,25 @@ def mgxs_cont(temp, ppm):
                            mgxs_dict['U-ZrH fuel']['f'],
                            mgxs_dict['U-ZrH fuel']['X'],
                            mgxs_dict['U-ZrH fuel']['vf']
-                           ])
+                           ], format = 'csr')
     
     energy_edges = mgxs_dict['Energies']
 
     return water_cont, fuel_cont, energy_edges
 
 def mgxs_temp_conbi(temps, ppm = 0):
-    """Accepts a list or vector of temperatures and a single boron ppm value, returns a single matrix for all water cross sections at given temperatures and ppm,
+    """Accepts a list or vector of FUEL temperatures and a single boron ppm value, returns a single matrix for all water cross sections at given temperatures 
+    (note: water is always at 300K but due to the flux averaging it still changes when the fuel temperature changes) and ppm,
     and a single matrix of all fuel cross sections at the given temperatures.
-    For water: format is temp i maps to rows [i , (i+1)*(n_g+3) )  with initial i = 0
-    For fuel: format is temp i maps to rows [i, (i+1)*(n_g+6) ) with initial i = 0"""
+    For water: format is temp i maps to rows [i・(n_g+3) , (i+1)・(n_g+3) )  with initial i = 0
+        scattering maps to rows [i・(n_g+3), (i・(n_g+3)) + n_g ) ex: temp 3 scattering with 4 groups maps to [30, 34)
+        absorption maps to row [(i・(n_g+3)) + n_g] ex: temp 3 absorption with 4 groups maps to [34]
+        total maps to row [(i・(n_g+3)) + n_g + 1] ex: temp 3 total with 4 groups maps to [35]
+        D maps to row [(i・(n_g+3)) + n_g + 1] ex: temp 3 D with 4 groups maps to [36]
+    For fuel: format is temp i maps to rows [i・(n_g+6), (i+1)・(n_g+6) ) with initial i = 0
+        fission maps to row [(i・(n_g+3)) + n_g + 3] ex: temp 3 fission with 4 groups maps to [37]
+        nu-fission maps to row [(i・(n_g+3)) + n_g + 4] ex: temp 3 nu-fission with 4 groups maps to [38]
+        X maps to row [(i・(n_g+3)) + n_g + 5] ex: temp 3 X with 4 groups maps to [39]"""
 
     if len(temps) == 1: return mgxs_cont(temps, ppm)
 
@@ -103,3 +112,9 @@ def mgxs_temp_conbi(temps, ppm = 0):
         xs_fuel_1 = spp.vstack([xs_fuel_1.copy(), xs_fuel_2.copy()])
 
     return xs_water_1, xs_fuel_1, energies
+
+
+
+
+xs_cont_water, xs_cont_fuel, cont_energies = mgxs_cont(350, 17500)
+
