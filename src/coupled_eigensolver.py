@@ -14,7 +14,7 @@ from solvers.heat_generation import normalize_fission_heat
 k_entries = []
 average_temperature = []
 VOL_HEAT_RATE = 30 # Fuel-average heat generation, W/cm^3
-N = 50
+N = 100
 #Reading cross section data from h5 file
 water_xs, fuel_xs, edges = mgxs_cont(300, 700, as_list=True)
 print(edges)
