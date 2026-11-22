@@ -1,14 +1,28 @@
 import h5py
 import numpy as np
 import scipy.sparse as spp
+import re
 from pathlib import Path
 
-def mgxs_read(fuel_temp, ppm):
-    """Read data from an h5 file with the filepath mgxs_{temp}K/mgxs_{temp}K_{ppm}ppm.h5, provide a FUEL temperature and boron ppm"""
+DEFAULT_MGXS_DIR = Path(__file__).resolve().parent / "mgxs"
+
+def list_mgxs_temperatures(data_dir, ppm):
+    """Returns the sorted fuel temperatures (ints, parsed from the file names) that have an h5 file for the given ppm in data_dir.
+    Only exact mgxs_{T}K_{ppm}ppm.h5 names match, so *.h5Zone.Identifier files are ignored."""
+    pattern = re.compile(rf"^mgxs_(\d+)K_{re.escape(str(ppm))}ppm\.h5$")
+    temps = []
+    for path in Path(data_dir).glob("mgxs_*K/mgxs_*K_*ppm.h5"):
+        match = pattern.match(path.name)
+        if match and path.parent.name == f"mgxs_{match.group(1)}K":
+            temps.append(int(match.group(1)))
+    return sorted(temps)
+
+def mgxs_read(fuel_temp, ppm, data_dir=None):
+    """Read data from an h5 file with the filepath mgxs_{temp}K/mgxs_{temp}K_{ppm}ppm.h5, provide a FUEL temperature and boron ppm.
+    data_dir is the folder holding the mgxs_{temp}K folders (defaults to the mgxs folder next to this file)"""
     mgxs_dict = {}
     mgxs_path = (
-        Path(__file__).resolve().parent
-        / "mgxs"
+        Path(DEFAULT_MGXS_DIR if data_dir is None else data_dir)
         / f"mgxs_{fuel_temp}K"
         / f"mgxs_{fuel_temp}K_{ppm}ppm.h5"
     )
