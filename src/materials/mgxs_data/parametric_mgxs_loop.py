@@ -5,8 +5,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import scipy as sp
 
-e_edges = energy_edges=[0.025, 1, 10, 10**6, 10**7]
-#%%
+e_edges = energy_edges=[0, 0.025, 1, 10**6, 10**7]
 #%%
 #criticality search
 temp_search = 300
@@ -66,4 +65,6 @@ ax.set_title('300K')
 ax.legend()
 ax.grid()
 
+# %%
+mgxs_gen(energy_edges=e_edges, fuel_temperature=300, boron_ppm=700)
 # %%
