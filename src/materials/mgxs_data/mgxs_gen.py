@@ -135,7 +135,8 @@ def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm 
         'chi',
         'nu-scatter matrix',
         'chi-delayed',
-        'decay-rate'
+        'decay-rate',
+        'inverse-velocity'
     ]
 
     # Add tallies needed to compute MGXS
@@ -183,6 +184,11 @@ def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm 
             absorption = absorption_mgxs.get_xs(nuclides='sum')
             xsdata.set_absorption(absorption, temperature=temperature)
 
+            # ----- flux weightes inverse speed for use in kinetics -------
+            ispeed_xs = mgxs_lib.get_mgxs(domain, 'inverse-velocity')
+            ispeed = ispeed_xs.get_xs(nuclides='sum')
+            xsdata.set_inverse_velocity(ispeed, temperature=temperature)
+
             # ----- scatter matrix -----
             scatter_mgxs = mgxs_lib.get_mgxs(domain, 'nu-scatter matrix')
             scatter = scatter_mgxs.get_xs(nuclides='sum')
@@ -220,10 +226,10 @@ def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm 
                 chi_d = chi_d_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
                 xsdata.set_chi_delayed(chi_d, temperature=temperature)
 
-            #if 'decay-rate' in mgxs_types: #used to verify order of other delayed info. Matches order with Lamdas in 2D precursor, values differ by about 7%
-            #   dcr_mgxs = mgxs_lib.get_mgxs(domain, 'decay-rate')
-            #   dcr = dcr_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
-            #   xsdata.set_decay_rate(dcr, temperature=temperature)
+            if 'decay-rate' in mgxs_types: #used to verify order of other delayed info. Matches order with Lamdas in 2D precursor, values differ by about 7%
+               dcr_mgxs = mgxs_lib.get_mgxs(domain, 'decay-rate')
+               dcr = dcr_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
+               xsdata.set_decay_rate(dcr, temperature=temperature)
             
             # Add to library
             mg_lib.add_xsdata(xsdata)
