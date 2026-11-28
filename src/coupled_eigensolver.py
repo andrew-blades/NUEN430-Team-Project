@@ -16,7 +16,7 @@ average_temperature = []
 VOL_HEAT_RATE = 30 # Fuel-average heat generation, W/cm^3
 N = 100
 #Reading cross section data from h5 file
-water_xs, fuel_xs, edges = mgxs_cont(300, 700, as_list=True)
+water_xs, fuel_xs, edges = mgxs_cont(300, 700)
 print(edges)
 mgxs_list = [water_xs, fuel_xs]
 G = len(edges) - 1
@@ -34,6 +34,7 @@ print(f"finished creating A")
 
 #Building RHS matrix (fission)
 F = build_F_array(N, mat_id_array, mgxs_list, G, h_cell)
+print(F)
 print(f"finished creating F")
 
 #Scaled power iteration for A phi = (1/k) F phi, i.e. k is the dominant eigenvalue of M = A^-1 F.

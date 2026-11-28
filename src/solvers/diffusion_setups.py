@@ -22,8 +22,8 @@ def build_penta_diagonal_matrix(N:int, id_array:np.ndarray, mgxs:list, scatter_d
     """
     #mgxs[0] is water = m, m[0] is the scattering matrix, [2] is total, [3] is diffusion coeffs; g is the value at energy group g
     #Applies to all materials in mgxs list
-    diffusion_coeffs = np.array([material[3][0, g] for material in mgxs]) #the reader returns dense (1, G) row vectors for non-scattering data
-    total_coeffs = np.array([material[2][0, g] for material in mgxs])
+    diffusion_coeffs = np.array([material[3][g] for material in mgxs]) #the reader returns dense (1, G) row vectors for non-scattering data
+    total_coeffs = np.array([material[2][g] for material in mgxs])
     sig_s_gg_coeffs = np.array([material[g] for material in scatter_diags])
     # obtain scattering from g->g
     scattering_g_to_g = sig_s_gg_coeffs[id_array]
@@ -64,10 +64,10 @@ def build_fission_group(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_c
     """Builds the fission block F_gh = diag_P(chi_g * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
     Only the fuel is fissionable, so chi_g is a single scalar and water cells have nu*Sigma_f = 0."""
     #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
-    nu_sigma_f_coeffs = np.array([material[6][0, h] if len(material) > 6 else 0.0 for material in mgxs])
+    nu_sigma_f_coeffs = np.array([material[6][h] if len(material) > 6 else 0.0 for material in mgxs])
     nu_sigma_f = nu_sigma_f_coeffs[id_array].ravel(order='C')
     #chi_g as a scalar, taken from the fuel (index 5)
-    chi_g = mgxs[1][5][0, g]
+    chi_g = mgxs[1][5][g]
 
     block_F = sps.diags(chi_g*nu_sigma_f*h_cell**2, 0, shape=(N*N, N*N), format='csr')
 

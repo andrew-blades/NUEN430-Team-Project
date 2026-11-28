@@ -55,7 +55,7 @@ def convert_to_sparse(mgxs_dict):
         #------- End of Scattering Matrix ---------
 
         #FIXME #4 Some diffusion constants get returned as NaN. 
-        mgxs_dict[material]['D'] = np.array([1/(3*mgxs_dict[material]['total'])]) #diffusion coefficient with the assumption that D = 1/3E_total since <mu> is unknown
+        mgxs_dict[material]['D'] = 1/(3*mgxs_dict[material]['total']) #diffusion coefficient with the assumption that D = 1/3E_total since <mu> is unknown
         
     return mgxs_dict
 
@@ -90,6 +90,7 @@ def nxs_cont(temp, ppm):
     mgxs_dict = convert_to_sparse(mgxs_read(temp, ppm))
     fuel_cont = [mgxs_dict['U-ZrH fuel']['chi-delayed'],
                     mgxs_dict['U-ZrH fuel']['decay-rate'],
-                    mgxs_dict['U-ZrH fuel']['inverse-velocity']]
+                    mgxs_dict['U-ZrH fuel']['inverse-velocity'], #units of cm/s
+                    mgxs_dict['U-ZrH fuel']['beta']]
     
     return fuel_cont #no need for energy here because it would be obtained from the mgxs functions, water does have a different inverse velocity but choosing fuel speed to be canonical
