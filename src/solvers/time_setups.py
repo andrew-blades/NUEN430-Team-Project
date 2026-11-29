@@ -1,9 +1,66 @@
 import numpy as np
 import scipy.sparse as sps
 import scipy.sparse.linalg as spla
+from materials.mgxs_data.mgxs_reader import *
 
-def build_delayed_fission_experimental(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:np.ndarray):
-    #copied from build_fission_groups with necessary modifications to make it spit out delayed precursors
+def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200]), gen_ppms = np.array([17000, 17500, 18000])):
+    """Parameters:
+        temp: the temperature to query at
+        ppm: the ppm to query at
+        gen_temps: array or list of temperatures that xs data was generated at
+        gen_ppms: array or list of boron ppms that xs data was generated at"""
+    temp_cond = (temp in gen_temps) #specified here because will be reused
+    ppm_cond = (ppm in gen_ppms)
+    if temp_cond and ppm_cond:
+        water_xs, fuel_xs, energies = mgxs_cont(temp, ppm)
+        return water_xs, fuel_xs
+    
+    elif temp_cond ^ ppm_cond:
+        #seperate function here because the xs are stored in a list so they will 'need' to be passed individually
+        interp = lambda query, high, low, high_xs, low_xs: low_xs + (((query-low)*(high_xs-low_xs))/(high-low)) #basic linear interpolation here should work with scipy sparses aswell
+        if not temp_cond: #since this is xor no need to check the other condition at the same time
+            close_temps = gen_temps[np.argsort(np.abs(gen_temps-temp))[0:2]] #finds two closest temps by using argsort to find the closest indices
+            hot = np.max(close_temps)
+            cold = np.min(close_temps)
+            water_hotter_xs, fuel_hotter_xs, energies = mgxs_cont(hot, ppm)
+            water_colder_xs, fuel_colder_xs, energies = mgxs_cont(cold, ppm)
+            water_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(water_hotter_xs, water_colder_xs)]
+            fuel_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(fuel_hotter_xs, fuel_colder_xs)]
+            return water_interp_xs, fuel_interp_xs, energies
+        elif not ppm_cond: # second since this is less likely to be the case
+            close_ppms = gen_ppms[np.argsort(np.abs(gen_ppms-ppm))[0:2]]
+            hot = np.max(close_ppms)    #copy and paste so variable names stay same                                                                                            
+            cold = np.min(close_ppms)                                                                                               
+            water_hotter_xs, fuel_hotter_xs, energies = mgxs_cont(temp, hot)                                                               
+            water_colder_xs, fuel_colder_xs, energies = mgxs_cont(temp, cold)                                                              
+            water_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(water_hotter_xs, water_colder_xs)]
+            fuel_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(fuel_hotter_xs, fuel_colder_xs)]   
+            return water_interp_xs, fuel_interp_xs, energies               
+
+    elif (not temp_cond) and (not ppm_cond):
+        #need to do 2D interpolation
+        def bilinear_interp(temp_give, temp_1, temp_2, ppm_give, ppm_1, ppm_2, xs_11, xs_12, xs_21, xs_22):
+            """_1 is the lower value _2 is the higher value xs_ab = xs @ temp_a, ppm_b"""
+            R1 = ((temp_2-temp_give)/(temp_2-temp_1))*xs_11 + ((temp_give-temp_1)/(temp_2-temp_1))*xs_21
+            R2 = ((temp_2-temp_give)/(temp_2-temp_1))*xs_12 + ((temp_give-temp_1)/(temp_2-temp_1))*xs_22
+            f = ((ppm_2-ppm_give)/(ppm_2-ppm_1))*R1 + ((ppm_give-ppm_1)/(ppm_2-ppm_1))*R2
+            return f
+        close_temps = gen_temps[np.argsort(np.abs(gen_temps-temp))[0:2]]
+        T_2 = np.max(close_temps)
+        T_1 = np.min(close_temps)
+        close_ppms = gen_ppms[np.argsort(np.abs(gen_ppms-ppm))[0:2]]
+        ppm_2 = np.max(close_ppms) 
+        ppm_1 = np.min(close_ppms)
+        water_xs_11, fuel_xs_11, energies = mgxs_cont(T_1, ppm_1)
+        water_xs_12, fuel_xs_12, energies = mgxs_cont(T_1, ppm_2)
+        water_xs_21, fuel_xs_21, energies = mgxs_cont(T_2, ppm_1)
+        water_xs_22, fuel_xs_22, energies = mgxs_cont(T_2, ppm_2)
+        water_interp_xs = [bilinear_interp(temp, T_1, T_2, ppm, ppm_1, ppm_2, xs_11, xs_12, xs_21, xs_22) for xs_11, xs_12, xs_21, xs_22 in zip(water_xs_11,water_xs_12,water_xs_21,water_xs_22)]
+        fuel_interp_xs = [bilinear_interp(temp, T_1, T_2, ppm, ppm_1, ppm_2, xs_11, xs_12, xs_21, xs_22) for xs_11, xs_12, xs_21, xs_22 in zip(fuel_xs_11,fuel_xs_12,fuel_xs_21,fuel_xs_22)]
+        return water_interp_xs, fuel_interp_xs, energies
+                                                                                                                                                
+def build_delayed_fission_experimental(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:np.ndarray):                     
+    #copied from build_fission_groups with necessary modifications to make it spit out delayed precursors                                       
     #TODO consider changing to use nu-delayed-fission from open-mc instead of the current approximation
     """Builds the fission block F_gh = diag_P(beta * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
     Only the fuel is fissionable, so chi_g is a single scalar and water cells have nu*Sigma_f = 0.
