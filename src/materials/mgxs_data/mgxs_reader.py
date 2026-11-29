@@ -78,7 +78,11 @@ def mgxs_cont(temp, ppm):
                  mgxs_dict['U-ZrH fuel']['D'],
                  mgxs_dict['U-ZrH fuel']['fission'],
                  mgxs_dict['U-ZrH fuel']['chi'],
-                 mgxs_dict['U-ZrH fuel']['nu-fission']
+                 mgxs_dict['U-ZrH fuel']['nu-fission'],
+                 mgxs_dict['U-ZrH fuel']['chi-delayed'],
+                 mgxs_dict['U-ZrH fuel']['decay-rate'],
+                 mgxs_dict['U-ZrH fuel']['inverse-velocity'], #units of cm/s
+                 mgxs_dict['U-ZrH fuel']['beta']
                  ]
     
     energy_edges = mgxs_dict['Energies']
@@ -86,7 +90,7 @@ def mgxs_cont(temp, ppm):
     return water_cont, fuel_cont, energy_edges
 
 def nxs_cont(temp, ppm):
-    #TODO merge into main function to avoid this extra call
+    #TODO remove, initial testing saw no issues with moving to main function
     mgxs_dict = convert_to_sparse(mgxs_read(temp, ppm))
     fuel_cont = [mgxs_dict['U-ZrH fuel']['chi-delayed'],
                     mgxs_dict['U-ZrH fuel']['decay-rate'],
