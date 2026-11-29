@@ -34,7 +34,6 @@ print(f"finished creating A")
 
 #Building RHS matrix (fission)
 F = build_F_array(N, mat_id_array, mgxs_list, G, h_cell)
-print(F)
 print(f"finished creating F")
 
 #Scaled power iteration for A phi = (1/k) F phi, i.e. k is the dominant eigenvalue of M = A^-1 F.
@@ -61,7 +60,7 @@ print(f"Fuel-average heat generation: {np.mean(heat_gen_map[mat_id_array == 1])}
 print(f"Rod power per unit length: {linear_power} W/cm")
 
 #Setting up to build temperature solver
-thermo_props = create_thermoprop_dense_matrices(mat_id_array, ["density", "specific_heat", "thermal_conductivity"], "src/materials/thermophysical.yaml")
+thermo_props = create_thermoprop_dense_matrices(mat_id_array, ["density", "specific_heat", "thermal_conductivity"], "materials/thermophysical.yaml")
 k = thermo_props[2]
 heat_gen_map_flattened = heat_gen_map.ravel(order='C') # W/cm^3
 k_x_faces, k_y_faces = harmonic_averager(k)

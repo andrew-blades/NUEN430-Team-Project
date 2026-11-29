@@ -9,13 +9,18 @@ def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424
         ppm: the ppm to query at
         gen_temps: array or list of temperatures that xs data was generated at
         gen_ppms: array or list of boron ppms that xs data was generated at"""
-    temp_cond = (temp in gen_temps) #specified here because will be reused
-    ppm_cond = (ppm in gen_ppms)
-    if temp_cond and ppm_cond:
-        water_xs, fuel_xs, energies = mgxs_cont(temp, ppm)
-        return water_xs, fuel_xs
+    temp_cond = temp in gen_temps #specified here because will be reused
+    ppm_cond = ppm in gen_ppms
+
+    if temp_cond and ppm_cond:#case 1 perfect match
+        print('case 1')
+        water_xs, fuel_xs, energies = mgxs_cont(int(temp), ppm)
+        return water_xs, fuel_xs, energies
     
-    elif temp_cond ^ ppm_cond:
+    elif temp_cond ^ ppm_cond: #case 2 single mismatch
+        if ((temp > np.max(gen_temps)) or (temp < np.min(gen_temps))) or ((ppm>np.max(gen_ppms)) or (ppm<np.min(gen_ppms))):
+            print(f'given temp: {temp} or ppm: {ppm} not bounded by gen_temps: [{np.min(gen_temps), np.max(gen_temps)}] or gen_ppms: [{np.min(gen_ppms), np.max(gen_ppms)}] ')
+            return FloatingPointError #since this error type is not natively used
         #seperate function here because the xs are stored in a list so they will 'need' to be passed individually
         interp = lambda query, high, low, high_xs, low_xs: low_xs + (((query-low)*(high_xs-low_xs))/(high-low)) #basic linear interpolation here should work with scipy sparses aswell
         if not temp_cond: #since this is xor no need to check the other condition at the same time
@@ -37,7 +42,10 @@ def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424
             fuel_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(fuel_hotter_xs, fuel_colder_xs)]   
             return water_interp_xs, fuel_interp_xs, energies               
 
-    elif (not temp_cond) and (not ppm_cond):
+    elif (not temp_cond) and (not ppm_cond): #case 3 double mismatch
+        if ((temp > np.max(gen_temps)) or (temp < np.min(gen_temps))) or ((ppm>np.max(gen_ppms)) or (ppm<np.min(gen_ppms))):
+            print(f'given temp: {temp} or ppm: {ppm} not bounded by gen_temps: [{np.min(gen_temps), np.max(gen_temps)}] or gen_ppms: [{np.min(gen_ppms), np.max(gen_ppms)}] ')
+            return FloatingPointError #since this error type is not natively used
         #need to do 2D interpolation
         def bilinear_interp(temp_give, temp_1, temp_2, ppm_give, ppm_1, ppm_2, xs_11, xs_12, xs_21, xs_22):
             """_1 is the lower value _2 is the higher value xs_ab = xs @ temp_a, ppm_b"""
