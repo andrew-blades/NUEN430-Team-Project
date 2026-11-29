@@ -13,7 +13,6 @@ def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424
     ppm_cond = ppm in gen_ppms
 
     if temp_cond and ppm_cond:#case 1 perfect match
-        print('case 1')
         water_xs, fuel_xs, energies = mgxs_cont(int(temp), ppm)
         return water_xs, fuel_xs, energies
     
