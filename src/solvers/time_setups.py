@@ -13,8 +13,8 @@ def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424
     ppm_cond = ppm in gen_ppms
 
     if temp_cond and ppm_cond:#case 1 perfect match
-        water_xs, fuel_xs, energies = mgxs_cont(int(temp), ppm)
-        return water_xs, fuel_xs, energies
+        water_xs, fuel_xs = mgxs_cont(int(temp), ppm)
+        return water_xs, fuel_xs
     
     elif temp_cond ^ ppm_cond: #case 2 single mismatch
         if ((temp > np.max(gen_temps)) or (temp < np.min(gen_temps))) or ((ppm>np.max(gen_ppms)) or (ppm<np.min(gen_ppms))):
@@ -26,20 +26,20 @@ def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424
             close_temps = gen_temps[np.argsort(np.abs(gen_temps-temp))[0:2]] #finds two closest temps by using argsort to find the closest indices
             hot = np.max(close_temps)
             cold = np.min(close_temps)
-            water_hotter_xs, fuel_hotter_xs, energies = mgxs_cont(hot, ppm)
-            water_colder_xs, fuel_colder_xs, energies = mgxs_cont(cold, ppm)
+            water_hotter_xs, fuel_hotter_xs = mgxs_cont(hot, ppm)
+            water_colder_xs, fuel_colder_xs = mgxs_cont(cold, ppm)
             water_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(water_hotter_xs, water_colder_xs)]
             fuel_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(fuel_hotter_xs, fuel_colder_xs)]
-            return water_interp_xs, fuel_interp_xs, energies
+            return water_interp_xs, fuel_interp_xs
         elif not ppm_cond: # second since this is less likely to be the case
             close_ppms = gen_ppms[np.argsort(np.abs(gen_ppms-ppm))[0:2]]
             hot = np.max(close_ppms)    #copy and paste so variable names stay same                                                                                            
             cold = np.min(close_ppms)                                                                                               
-            water_hotter_xs, fuel_hotter_xs, energies = mgxs_cont(temp, hot)                                                               
-            water_colder_xs, fuel_colder_xs, energies = mgxs_cont(temp, cold)                                                              
+            water_hotter_xs, fuel_hotter_xs = mgxs_cont(temp, hot)                                                               
+            water_colder_xs, fuel_colder_xs = mgxs_cont(temp, cold)                                                              
             water_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(water_hotter_xs, water_colder_xs)]
             fuel_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(fuel_hotter_xs, fuel_colder_xs)]   
-            return water_interp_xs, fuel_interp_xs, energies               
+            return water_interp_xs, fuel_interp_xs               
 
     elif (not temp_cond) and (not ppm_cond): #case 3 double mismatch
         if ((temp > np.max(gen_temps)) or (temp < np.min(gen_temps))) or ((ppm>np.max(gen_ppms)) or (ppm<np.min(gen_ppms))):
@@ -58,13 +58,13 @@ def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424
         close_ppms = gen_ppms[np.argsort(np.abs(gen_ppms-ppm))[0:2]]
         ppm_2 = np.max(close_ppms) 
         ppm_1 = np.min(close_ppms)
-        water_xs_11, fuel_xs_11, energies = mgxs_cont(T_1, ppm_1)
-        water_xs_12, fuel_xs_12, energies = mgxs_cont(T_1, ppm_2)
-        water_xs_21, fuel_xs_21, energies = mgxs_cont(T_2, ppm_1)
-        water_xs_22, fuel_xs_22, energies = mgxs_cont(T_2, ppm_2)
+        water_xs_11, fuel_xs_11 = mgxs_cont(T_1, ppm_1)
+        water_xs_12, fuel_xs_12 = mgxs_cont(T_1, ppm_2)
+        water_xs_21, fuel_xs_21 = mgxs_cont(T_2, ppm_1)
+        water_xs_22, fuel_xs_22 = mgxs_cont(T_2, ppm_2)
         water_interp_xs = [bilinear_interp(temp, T_1, T_2, ppm, ppm_1, ppm_2, xs_11, xs_12, xs_21, xs_22) for xs_11, xs_12, xs_21, xs_22 in zip(water_xs_11,water_xs_12,water_xs_21,water_xs_22)]
         fuel_interp_xs = [bilinear_interp(temp, T_1, T_2, ppm, ppm_1, ppm_2, xs_11, xs_12, xs_21, xs_22) for xs_11, xs_12, xs_21, xs_22 in zip(fuel_xs_11,fuel_xs_12,fuel_xs_21,fuel_xs_22)]
-        return water_interp_xs, fuel_interp_xs, energies
+        return water_interp_xs, fuel_interp_xs
                                                                                                                                                 
 def build_delayed_fission_experimental(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:np.ndarray):                     
     #copied from build_fission_groups with necessary modifications to make it spit out delayed precursors                                       

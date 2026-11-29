@@ -59,11 +59,11 @@ def convert_to_sparse(mgxs_dict):
         
     return mgxs_dict
 
-def mgxs_cont(temp, ppm):
-    """Automatically reads the h5 files given a temperature and boron ppm, then combines to into two seperate matrices based on the material and another for the energy edges.
+def mgxs_cont(temp, ppm, give_energies = False):
+    """Automatically reads the h5 files given a temperature and boron ppm, then combines to into two seperate lists based on the material and a vector for the energy edges.
     Returns fuel first and water second. 
-    In each material matrix, the format is: scattering = row ∈ [0, n_g), Absorption = row ∈ [n_g], Total = row ∈ [n_g+1], diffusion coefficient = row ∈ [n_g+2],
-    if applicable: Fission = row ∈ [n_g+3], χ = row ∈ [n_g+4], nu-fission = row ∈ [n_g+5]  """
+    In each material list, the format is: scattering = [0], Absorption = [1], Total = [2], diffusion coefficient = [3],
+    if applicable: Fission = [4], χ = [5], nu-fission = [6], chi-delayed = [7], inverse-velocity = [8], decay-rate=[9], beta=[10]  """
     mgxs_dict = convert_to_sparse(mgxs_read(temp, ppm))
 
     water_cont = [mgxs_dict['Borated water']['s'], 
@@ -80,21 +80,13 @@ def mgxs_cont(temp, ppm):
                  mgxs_dict['U-ZrH fuel']['chi'],
                  mgxs_dict['U-ZrH fuel']['nu-fission'],
                  mgxs_dict['U-ZrH fuel']['chi-delayed'],
-                 mgxs_dict['U-ZrH fuel']['decay-rate'],
                  mgxs_dict['U-ZrH fuel']['inverse-velocity'], #units of cm/s
+                 mgxs_dict['U-ZrH fuel']['decay-rate'],
                  mgxs_dict['U-ZrH fuel']['beta']
                  ]
     
-    energy_edges = mgxs_dict['Energies']
+    if give_energies:
+        energy_edges = mgxs_dict['Energies']
+        return water_cont, fuel_cont, energy_edges
 
-    return water_cont, fuel_cont, energy_edges
-
-def nxs_cont(temp, ppm):
-    #TODO remove, initial testing saw no issues with moving to main function
-    mgxs_dict = convert_to_sparse(mgxs_read(temp, ppm))
-    fuel_cont = [mgxs_dict['U-ZrH fuel']['chi-delayed'],
-                    mgxs_dict['U-ZrH fuel']['decay-rate'],
-                    mgxs_dict['U-ZrH fuel']['inverse-velocity'], #units of cm/s
-                    mgxs_dict['U-ZrH fuel']['beta']]
-    
-    return fuel_cont #no need for energy here because it would be obtained from the mgxs functions, water does have a different inverse velocity but choosing fuel speed to be canonical
+    return water_cont, fuel_cont

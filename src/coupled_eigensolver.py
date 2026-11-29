@@ -16,7 +16,7 @@ average_temperature = []
 VOL_HEAT_RATE = 30 # Fuel-average heat generation, W/cm^3
 N = 100
 #Reading cross section data from h5 file
-water_xs, fuel_xs, edges = mgxs_cont(300, 700)
+water_xs, fuel_xs, edges = mgxs_cont(300, 700, give_energies=True)
 print(edges)
 mgxs_list = [water_xs, fuel_xs]
 G = len(edges) - 1
