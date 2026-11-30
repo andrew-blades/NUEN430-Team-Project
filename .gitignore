@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+#xs gen
+src/materials/mgxs_data/mgxs/
+src/materials/mgxs_data/geometry.xml
+src/materials/mgxs_data/materials.xml
+src/materials/mgxs_data/settings.xml
+src/materials/mgxs_data/tallies.xml
+src/materials/mgxs_data/statepoint.50.h5
+src/materials/mgxs_data/summary.h5
+src/materials/mgxs_data/tallies.out

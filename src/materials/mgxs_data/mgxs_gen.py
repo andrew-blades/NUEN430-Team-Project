@@ -14,7 +14,7 @@ def fuel_comp_calc(wt_235 = 0.2):
     comp['H'] = 1.6 #1.6 H to Zr ratio from https://www.nrc.gov/docs/ML1211/ML12110A116.pdf
     return comp
 
-def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm = 500, wt_235 = 0.2, to_file = True, water_temperature = 300):
+def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm = 500, wt_235 = 0.2, to_file = True, water_temperature = 300, num_delay = 6):
     """Exports mgxs of U-ZrH and borated water at a given temperature and boron concentration,\n all files are written to a folder named mgxs_[fuel_temperature]K with a file name mgxs_[fuel_temperature]K_[boron_ppm]ppm.h5\n\n
     energy_edges: edges of the energy groups, must be provided;\n 
     temperature: Kelvin, controls the temperature of the fuel and water that the cross sections are given at, if given temperature is not on the built-in library points, interpolation is used;\n
@@ -124,6 +124,7 @@ def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm 
     mgxs_lib.by_nuclide = False
     mgxs_lib.legendre_order = 0
     mgxs_lib.correction = None #disable transport (P0) correction (causes negatives in the scattering matrix)
+    mgxs_lib.num_delayed_groups = num_delay
 
     # Minimal useful reaction set for generic export
     mgxs_lib.mgxs_types = [
@@ -132,7 +133,11 @@ def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm 
         'fission',
         'nu-fission',
         'chi',
-        'nu-scatter matrix'
+        'nu-scatter matrix',
+        'chi-delayed',
+        'decay-rate',
+        'inverse-velocity',
+        'beta'
     ]
 
     # Add tallies needed to compute MGXS
@@ -165,6 +170,7 @@ def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm 
             temperature = getattr(domain, 'temperature', None)
             xsdata = openmc.XSdata(name=name, energy_groups=groups)
             xsdata.temperatures = [temperature]
+            xsdata.num_delayed_groups = num_delay 
 
             # Set scattering order if needed
             xsdata.order = mgxs_lib.legendre_order
@@ -178,6 +184,11 @@ def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm 
             absorption_mgxs = mgxs_lib.get_mgxs(domain, 'absorption')
             absorption = absorption_mgxs.get_xs(nuclides='sum')
             xsdata.set_absorption(absorption, temperature=temperature)
+
+            # ----- flux weightes inverse speed for use in kinetics -------
+            ispeed_xs = mgxs_lib.get_mgxs(domain, 'inverse-velocity')
+            ispeed = ispeed_xs.get_xs(nuclides='sum')
+            xsdata.set_inverse_velocity(ispeed, temperature=temperature)
 
             # ----- scatter matrix -----
             scatter_mgxs = mgxs_lib.get_mgxs(domain, 'nu-scatter matrix')
@@ -211,6 +222,21 @@ def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm 
                 chi = chi_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
                 xsdata.set_chi(chi, temperature=temperature)
 
+            if 'chi-delayed' in mgxs_types:
+                chi_d_mgxs = mgxs_lib.get_mgxs(domain, 'chi-delayed')
+                chi_d = chi_d_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
+                xsdata.set_chi_delayed(chi_d, temperature=temperature)
+
+            if 'decay-rate' in mgxs_types: #used to verify order of other delayed info. Matches order with Lamdas in 2D precursor, values differ by about 7%
+               dcr_mgxs = mgxs_lib.get_mgxs(domain, 'decay-rate')
+               dcr = dcr_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
+               xsdata.set_decay_rate(dcr, temperature=temperature)
+
+            if 'beta' in mgxs_types:
+                beta_mgxs = mgxs_lib.get_mgxs(domain, 'beta')
+                beta = beta_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
+                xsdata.set_beta(beta, temperature=temperature)
+            
             # Add to library
             mg_lib.add_xsdata(xsdata)
 
