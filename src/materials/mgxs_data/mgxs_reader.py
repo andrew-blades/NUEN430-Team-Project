@@ -3,7 +3,7 @@ import numpy as np
 import scipy.sparse as spp
 from pathlib import Path
 
-def mgxs_read(fuel_temp, ppm):
+def mgxs_read(fuel_temp, ppm, no_water):
     """Read data from an h5 file with the filepath mgxs_{temp}K/mgxs_{temp}K_{ppm}ppm.h5, provide a FUEL temperature and boron ppm"""
     mgxs_dict = {}
     mgxs_path = (
@@ -14,6 +14,8 @@ def mgxs_read(fuel_temp, ppm):
     )
     with h5py.File(mgxs_path, "r") as mgxs_file:
         for material in mgxs_file.keys():
+            if no_water and material == 'Borated water':
+                continue
             mgxs_dict[material] = {} #want nested dictionaries
 
             temp = list(mgxs_file[f"{material}"].keys())[0] #since the materials have different temperatures this must be read for the loop to know where to look
@@ -31,12 +33,12 @@ def mgxs_read(fuel_temp, ppm):
 
     return mgxs_dict
 
-def convert_to_sparse(mgxs_dict):
+def convert_to_sparse(mgxs_dict:dict):
     """Builds the sparse scattering matrix from cross section data from the mgxs_read function, converts 
     """
-    
-    for material in ['Borated water', 'U-ZrH fuel']:
-        
+
+    for material in (mgxs_dict.keys() - {'Energies'}):
+        #print(material)
         #---------- Building the 2D Scattering Matrix -----------
         N_groups = len(mgxs_dict[material]['S:g_max'])
 
@@ -59,18 +61,22 @@ def convert_to_sparse(mgxs_dict):
         
     return mgxs_dict
 
-def mgxs_cont(temp, ppm, give_energies = False):
+def mgxs_cont(temp, ppm, give_energies = False, no_water = False):
     """Automatically reads the h5 files given a temperature and boron ppm, then combines to into two seperate lists based on the material and a vector for the energy edges.
     Returns fuel first and water second. 
     In each material list, the format is: scattering = [0], Absorption = [1], Total = [2], diffusion coefficient = [3],
-    if applicable: Fission = [4], χ = [5], nu-fission = [6], chi-delayed = [7], inverse-velocity = [8], decay-rate=[9], beta=[10]  """
-    mgxs_dict = convert_to_sparse(mgxs_read(temp, ppm))
+    if applicable: Fission = [4], χ = [5], nu-fission = [6], chi-delayed = [7], inverse-velocity = [8], decay-rate=[9], beta=[10]  
+    if no water is True and give_energies is False, only 1 item in a list will be given so indexing will be needed instead of unpacking"""
+    mgxs_dict = convert_to_sparse(mgxs_read(temp, ppm, no_water))
+    to_return = []
 
-    water_cont = [mgxs_dict['Borated water']['s'], 
-                  mgxs_dict['Borated water']['absorption'], 
-                  mgxs_dict['Borated water']['total'],
-                  mgxs_dict['Borated water']['D']
-                  ]
+    if not no_water:
+        water_cont = [mgxs_dict['Borated water']['s'], 
+                          mgxs_dict['Borated water']['absorption'], 
+                          mgxs_dict['Borated water']['total'],
+                          mgxs_dict['Borated water']['D']
+                          ]
+        to_return.append(water_cont)       
 
     fuel_cont = [mgxs_dict['U-ZrH fuel']['s'],
                  mgxs_dict['U-ZrH fuel']['absorption'],
@@ -84,9 +90,11 @@ def mgxs_cont(temp, ppm, give_energies = False):
                  mgxs_dict['U-ZrH fuel']['decay-rate'],
                  mgxs_dict['U-ZrH fuel']['beta']
                  ]
+    to_return.append(fuel_cont)
+    
     
     if give_energies:
         energy_edges = mgxs_dict['Energies']
-        return water_cont, fuel_cont, energy_edges
+        to_return.append(energy_edges)
 
-    return water_cont, fuel_cont
+    return to_return

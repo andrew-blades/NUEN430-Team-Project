@@ -7,48 +7,62 @@ from materials.mgxs_data.mgxs_reader import *
 #TODO add function to build lambda*chi_d*C
 #TODO add function to build RHS from F, A, phi, sum(lambda*chi_d*C)
 
-def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200]), gen_ppms = np.array([17000, 17500, 18000])):
+def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200]), gen_ppms = np.array([17000, 17500, 18000]), no_water = True):
     """Parameters:
         temp: the temperature to query at
         ppm: the ppm to query at
         gen_temps: array or list of temperatures that xs data was generated at
-        gen_ppms: array or list of boron ppms that xs data was generated at"""
+        gen_ppms: array or list of boron ppms that xs data was generated at
+        no_water: whether to include water xs or not, no water by default. Note: if this is set to true instead of unpacking index [0] will be required"""
     temp_cond = temp in gen_temps #specified here because will be reused
     ppm_cond = ppm in gen_ppms
 
+    to_return = []
     if temp_cond and ppm_cond:#case 1 perfect match
-        water_xs, fuel_xs = mgxs_cont(int(temp), ppm)
-        return water_xs, fuel_xs
+        to_return.extend(mgxs_cont(int(temp), ppm, no_water=no_water))
+        return to_return
     
     elif temp_cond ^ ppm_cond: #case 2 single mismatch
         if ((temp > np.max(gen_temps)) or (temp < np.min(gen_temps))) or ((ppm>np.max(gen_ppms)) or (ppm<np.min(gen_ppms))):
-            print(f'given temp: {temp} or ppm: {ppm} not bounded by gen_temps: [{np.min(gen_temps), np.max(gen_temps)}] or gen_ppms: [{np.min(gen_ppms), np.max(gen_ppms)}] ')
-            return FloatingPointError #since this error type is not natively used
+            raise ValueError(f'given temp: {temp} or ppm: {ppm} not bounded by gen_temps: [{np.min(gen_temps), np.max(gen_temps)}] or gen_ppms: [{np.min(gen_ppms), np.max(gen_ppms)}]')
         #seperate function here because the xs are stored in a list so they will 'need' to be passed individually
         interp = lambda query, high, low, high_xs, low_xs: low_xs + (((query-low)*(high_xs-low_xs))/(high-low)) #basic linear interpolation here should work with scipy sparses aswell
         if not temp_cond: #since this is xor no need to check the other condition at the same time
             close_temps = gen_temps[np.argsort(np.abs(gen_temps-temp))[0:2]] #finds two closest temps by using argsort to find the closest indices
             hot = np.max(close_temps)
             cold = np.min(close_temps)
-            water_hotter_xs, fuel_hotter_xs = mgxs_cont(hot, ppm)
-            water_colder_xs, fuel_colder_xs = mgxs_cont(cold, ppm)
-            water_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(water_hotter_xs, water_colder_xs)]
+            if no_water:                                                                                               
+                fuel_hotter_xs = mgxs_cont(hot, ppm, no_water=no_water)[0] #indexed here since no unpacking has occurred
+                fuel_colder_xs = mgxs_cont(cold, ppm, no_water=no_water)[0]
+            else:
+                water_hotter_xs, fuel_hotter_xs = mgxs_cont(hot, ppm)
+                water_colder_xs, fuel_colder_xs = mgxs_cont(cold, ppm)
+                water_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(water_hotter_xs, water_colder_xs)]
+                to_return.append(water_interp_xs)
             fuel_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(fuel_hotter_xs, fuel_colder_xs)]
-            return water_interp_xs, fuel_interp_xs
+            to_return.append(fuel_interp_xs)
+            return to_return
+            
         elif not ppm_cond: # second since this is less likely to be the case
             close_ppms = gen_ppms[np.argsort(np.abs(gen_ppms-ppm))[0:2]]
             hot = np.max(close_ppms)    #copy and paste so variable names stay same                                                                                            
-            cold = np.min(close_ppms)                                                                                               
-            water_hotter_xs, fuel_hotter_xs = mgxs_cont(temp, hot)                                                               
-            water_colder_xs, fuel_colder_xs = mgxs_cont(temp, cold)                                                              
-            water_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(water_hotter_xs, water_colder_xs)]
-            fuel_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(fuel_hotter_xs, fuel_colder_xs)]   
-            return water_interp_xs, fuel_interp_xs               
+            cold = np.min(close_ppms)
+            if no_water:                                                                                               
+                fuel_hotter_xs = mgxs_cont(temp, hot, no_water=no_water)[0] 
+                fuel_colder_xs = mgxs_cont(temp, cold, no_water=no_water)[0]
+            else:
+                water_hotter_xs, fuel_hotter_xs = mgxs_cont(temp, hot)                                                               
+                water_colder_xs, fuel_colder_xs = mgxs_cont(temp, cold)                                                              
+                water_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(water_hotter_xs, water_colder_xs)]
+                to_return.append(water_interp_xs)
+            
+            fuel_interp_xs = [interp(temp, hot, cold, hot_xs, cold_xs) for hot_xs, cold_xs in zip(fuel_hotter_xs, fuel_colder_xs)]
+            to_return.append(fuel_interp_xs)   
+            return to_return            
 
     elif (not temp_cond) and (not ppm_cond): #case 3 double mismatch
         if ((temp > np.max(gen_temps)) or (temp < np.min(gen_temps))) or ((ppm>np.max(gen_ppms)) or (ppm<np.min(gen_ppms))):
-            print(f'given temp: {temp} or ppm: {ppm} not bounded by gen_temps: [{np.min(gen_temps), np.max(gen_temps)}] or gen_ppms: [{np.min(gen_ppms), np.max(gen_ppms)}] ')
-            return FloatingPointError #since this error type is not natively used
+            raise ValueError(f'given temp: {temp} or ppm: {ppm} not bounded by gen_temps: [{np.min(gen_temps), np.max(gen_temps)}] or gen_ppms: [{np.min(gen_ppms), np.max(gen_ppms)}]')
         #need to do 2D interpolation
         def bilinear_interp(temp_give, temp_1, temp_2, ppm_give, ppm_1, ppm_2, xs_11, xs_12, xs_21, xs_22):
             """_1 is the lower value _2 is the higher value xs_ab = xs @ temp_a, ppm_b"""
@@ -62,13 +76,22 @@ def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424
         close_ppms = gen_ppms[np.argsort(np.abs(gen_ppms-ppm))[0:2]]
         ppm_2 = np.max(close_ppms) 
         ppm_1 = np.min(close_ppms)
-        water_xs_11, fuel_xs_11 = mgxs_cont(T_1, ppm_1)
-        water_xs_12, fuel_xs_12 = mgxs_cont(T_1, ppm_2)
-        water_xs_21, fuel_xs_21 = mgxs_cont(T_2, ppm_1)
-        water_xs_22, fuel_xs_22 = mgxs_cont(T_2, ppm_2)
-        water_interp_xs = [bilinear_interp(temp, T_1, T_2, ppm, ppm_1, ppm_2, xs_11, xs_12, xs_21, xs_22) for xs_11, xs_12, xs_21, xs_22 in zip(water_xs_11,water_xs_12,water_xs_21,water_xs_22)]
+        if no_water:
+            fuel_xs_11 = mgxs_cont(T_1, ppm_1, no_water=no_water)[0]
+            fuel_xs_12 = mgxs_cont(T_1, ppm_2, no_water=no_water)[0]
+            fuel_xs_21 = mgxs_cont(T_2, ppm_1, no_water=no_water)[0]
+            fuel_xs_22 = mgxs_cont(T_2, ppm_2, no_water=no_water)[0]
+        else:
+            water_xs_11, fuel_xs_11 = mgxs_cont(T_1, ppm_1)
+            water_xs_12, fuel_xs_12 = mgxs_cont(T_1, ppm_2)
+            water_xs_21, fuel_xs_21 = mgxs_cont(T_2, ppm_1)
+            water_xs_22, fuel_xs_22 = mgxs_cont(T_2, ppm_2)
+            water_interp_xs = [bilinear_interp(temp, T_1, T_2, ppm, ppm_1, ppm_2, xs_11, xs_12, xs_21, xs_22) for xs_11, xs_12, xs_21, xs_22 in zip(water_xs_11,water_xs_12,water_xs_21,water_xs_22)]
+            to_return.append(water_interp_xs)
+        
         fuel_interp_xs = [bilinear_interp(temp, T_1, T_2, ppm, ppm_1, ppm_2, xs_11, xs_12, xs_21, xs_22) for xs_11, xs_12, xs_21, xs_22 in zip(fuel_xs_11,fuel_xs_12,fuel_xs_21,fuel_xs_22)]
-        return water_interp_xs, fuel_interp_xs
+        to_return.append(fuel_interp_xs)
+        return to_return
                                                                                                                                                 
 def build_delayed_fission_experimental(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:np.ndarray):                     
     #copied from build_fission_groups with necessary modifications to make it spit out delayed precursors                                       
@@ -103,7 +126,7 @@ def build_delayed_fission(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h
 
 def build_f_d_array(N, mat_id_array, mgxs_list, G, h_cell, beta):
     #copied from build_F_array changed only to accept the new build_delayed_fission
-    """Builds the full fission matrix F for the multi-group diffusion problem.
+    """Builds the delayed fission matrix f for the multi-group diffusion-time problem.
 
     Parameters:
     N : int
@@ -131,7 +154,7 @@ def build_f_d_array(N, mat_id_array, mgxs_list, G, h_cell, beta):
     return f
 
 def sparse_visualizer(sparse_array):
-    #testing use only
+    #TODO testing use only, remove from final version
     import matplotlib.pyplot as plt
     plt.figure(figsize=(6, 6))
     plt.spy(sparse_array, markersize=2)
