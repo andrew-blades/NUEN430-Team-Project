@@ -3,6 +3,10 @@ import scipy.sparse as sps
 import scipy.sparse.linalg as spla
 from materials.mgxs_data.mgxs_reader import *
 
+#TODO add function to build Vinv the diag(inverse-velocity)
+#TODO add function to build lambda*chi_d*C
+#TODO add function to build RHS from F, A, phi, sum(lambda*chi_d*C)
+
 def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200]), gen_ppms = np.array([17000, 17500, 18000])):
     """Parameters:
         temp: the temperature to query at
@@ -74,7 +78,7 @@ def build_delayed_fission_experimental(N:int, id_array:np.ndarray, mgxs:list, g:
     beta in current iteration should a be a vector (no energy groups splitting)
     experimental because I don't know how the 2d passed to diags will work"""
     #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
-    nu_sigma_f_coeffs = np.array([material[6][0, h] if len(material) > 6 else 0.0 for material in mgxs])
+    nu_sigma_f_coeffs = np.array([material[6][h] if len(material) > 6 else 0.0 for material in mgxs])
     nu_sigma_f = nu_sigma_f_coeffs[id_array].ravel(order='C')
 
     #should return a matrix of shape n_d, n_g
@@ -91,11 +95,10 @@ def build_delayed_fission(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h
     Only the fuel is fissionable, so chi_g is a single scalar and water cells have nu*Sigma_f = 0.
     beta in current iteration should a be a float for only one delayed group. This means this function will be needed to be run for each delayed group seperately"""
     #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
-    nu_sigma_f_coeffs = np.array([material[6][0, h] if len(material) > 6 else 0.0 for material in mgxs])
+    nu_sigma_f_coeffs = np.array([material[6][h] if len(material) > 6 else 0.0 for material in mgxs])
     nu_sigma_f = nu_sigma_f_coeffs[id_array].ravel(order='C')
 
-    block_F = sps.diags(beta*(nu_sigma_f*h_cell**2).T, 0, shape=(N*N, N*N), format='csr')
-
+    block_F = sps.diags(beta*nu_sigma_f*h_cell**2, 0, shape=(N*N, N*N), format='csr')
     return block_F
 
 def build_f_d_array(N, mat_id_array, mgxs_list, G, h_cell, beta):
@@ -115,8 +118,8 @@ def build_f_d_array(N, mat_id_array, mgxs_list, G, h_cell, beta):
         Cell width.
 
     Returns:
-    F : scipy.sparse.csr_matrix
-        Full fission matrix assembled from the fission blocks.
+    f : scipy.sparse.csr_matrix
+        delayed fission matrix assembled from the fission blocks.
     """
     RHS_arrays = np.empty((G, G), dtype=object)
     for g in range(G): #receiving group
@@ -126,3 +129,11 @@ def build_f_d_array(N, mat_id_array, mgxs_list, G, h_cell, beta):
     #TODO does this need modification to accept the 2D array?
     f = sps.block_array(RHS_arrays, format='csr')
     return f
+
+def sparse_visualizer(sparse_array):
+    #testing use only
+    import matplotlib.pyplot as plt
+    plt.figure(figsize=(6, 6))
+    plt.spy(sparse_array, markersize=2)
+    plt.title("Sparsity Pattern")
+    plt.show()

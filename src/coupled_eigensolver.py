@@ -16,7 +16,9 @@ average_temperature = []
 VOL_HEAT_RATE = 30 # Fuel-average heat generation, W/cm^3
 N = 100
 #Reading cross section data from h5 file
-water_xs, fuel_xs, edges = mgxs_cont(300, 700, give_energies=True)
+T0 = 300
+PPM0 = 17500
+water_xs, fuel_xs, edges = mgxs_cont(T0, PPM0, give_energies=True)
 print(edges)
 mgxs_list = [water_xs, fuel_xs]
 G = len(edges) - 1
@@ -39,9 +41,9 @@ print(f"finished creating F")
 #Scaled power iteration for A phi = (1/k) F phi, i.e. k is the dominant eigenvalue of M = A^-1 F.
 #Each step applies M to the unit-norm flux and rescales; the scale factor ||M phi|| converges to k.
 #Variables: G, N, max_iters, k_0, tol, A, F
-k, phi, iterations = perform_scaled_power_iteration(A, F, G, N, max_iters=1000, k_0=1.0, tol=1e-6)
-k_entries.append(k)
-print(k)
+k_eff, phi, iterations = perform_scaled_power_iteration(A, F, G, N, max_iters=1000, k_0=1.0, tol=1e-6)
+k_entries.append(k_eff)
+print(k_eff)
 
 #   Now the flux shape is known for all of the grid. Now we need to assign a magnitude to the overall distribution.
 #   Magnitude scaling must be a scalar multiplier to phi to preserve shape.
@@ -98,9 +100,9 @@ vals = np.hstack([
 ])
 
 # 5. Build full CSR matrix of size (N, N)
-N = mat_id_array.size
-A_temperature = sps.csr_matrix((vals, (rows, cols)), shape=(N, N))
-b_temperature = np.zeros(N)
+N_N = mat_id_array.size
+A_temperature = sps.csr_matrix((vals, (rows, cols)), shape=(N_N, N_N))
+b_temperature = np.zeros(N_N)
 generation = heat_gen_map_flattened*h_cell**2
 b_temperature[rod_inner_k] = generation[rod_inner_k]
 b_temperature[fixed_k] = T_BOUNDARY
