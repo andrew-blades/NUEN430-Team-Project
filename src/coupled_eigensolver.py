@@ -3,67 +3,38 @@ from pathlib import Path
 import numpy as np
 import scipy as sp
 import scipy.sparse as sps
-from materials.mgxs_data.rag_groups import e_edges
-from materials.mgxs_data.mgxs_reader import *
+import scipy.sparse.linalg as spla
 from meshing.mesh_builder import build_single_rod_mesh
 from meshing.property_application import *
 from solvers.solver_setups import *
 from solvers.diffusion_setups import *
 from solvers.heat_generation import normalize_fission_heat
+from solvers.xs_interpolation import build_interpolation_state, interpolate_matrices
 
 k_entries = []
 average_temperature = []
 VOL_HEAT_RATE = 30 # Fuel-average heat generation, W/cm^3
 N = 100
-#Reading cross section data from h5 file
-water_xs, fuel_xs, edges = mgxs_cont(300, 700, as_list=True)
-print(edges)
-mgxs_list = [water_xs, fuel_xs]
-G = len(edges) - 1
-print(G)
+MGXS_DIR = Path(__file__).resolve().parent / "materials" / "mgxs_data" / "k_eff_1" / "mgxs"
+BORON_PPM = 16488
+T_BOUNDARY = 300.0 #K, water and outer boundary are clamped to this before every temperature solve
 
 #Setting up material arrays and cell indices
 mat_id_array, h_cell = build_single_rod_mesh(n=N, quarter=False)
 mat_id_array_flattened = mat_id_array.flatten(order='C') #Flattened array of material IDs in column-major order
+rod_mask = mat_id_array == 1
 
-#Building LHS matrix
-LHS_arrays = build_LHS_array(mgxs_list, G, mat_id_array, N, h_cell)
-#Convert the list of block rows into a single monolithic sparse matrix. block_array takes a list of lists (block rows) and places block [g][h] at block-row g, block-column h
-A = sps.block_array(LHS_arrays, format='csr')
-print(f"finished creating A")
+#Reading cross section data at every tabulated fuel temperature and building the interpolated LHS (A) and RHS (F) matrices.
+#A and F are overwritten in place by interpolate_matrices(interp, T_field); T_field is the per-cell fuel temperature in K.
+interp = build_interpolation_state(MGXS_DIR, BORON_PPM, mat_id_array, h_cell, water_temp=300)
+G = interp['G']
+print(f"{G} energy groups, fuel temperatures {interp['temps'][0]:.0f}-{interp['temps'][-1]:.0f} K ({interp['temps'].size} tabulated)")
+print(f"finished creating interpolator")
 
-#Building RHS matrix (fission)
-F = build_F_array(N, mat_id_array, mgxs_list, G, h_cell)
-print(f"finished creating F")
-
-#Scaled power iteration for A phi = (1/k) F phi, i.e. k is the dominant eigenvalue of M = A^-1 F.
-#Each step applies M to the unit-norm flux and rescales; the scale factor ||M phi|| converges to k.
-#Variables: G, N, max_iters, k_0, tol, A, F
-k, phi, iterations = perform_scaled_power_iteration(A, F, G, N, max_iters=1000, k_0=1.0, tol=1e-6)
-k_entries.append(k)
-print(k)
-
-#   Now the flux shape is known for all of the grid. Now we need to assign a magnitude to the overall distribution.
-#   Magnitude scaling must be a scalar multiplier to phi to preserve shape.
-#   To find this scalar multiplier, let us estimate the total power by multiplying the flux by fission cross section for each cell for each energy. 
-#   This gives us the total fission rate per cell. Multiply by energy released per fission. Sum over all cells in the rod. This gives us total power in rod.
-#   Whatever total power we want, we can scale phi by a constant to achieve that power.
-#   Then we apply that power to each cell and solve for steady state temperature distribution. Update cross sections, and its barbeque chicken.
-
-energy_per_fission = 200e6 * 1.60218e-19 # 200 MeV in Joules
-phi, heat_gen_map = normalize_fission_heat(
-    phi, fuel_xs[4], mat_id_array == 1, VOL_HEAT_RATE, energy_per_fission
-)
-# A 2D cross section gives power per unit axial length; h_cell is in cm.
-linear_power = np.sum(heat_gen_map) * h_cell**2
-print(f"Fuel-average heat generation: {np.mean(heat_gen_map[mat_id_array == 1])} W/cm^3")
-print(f"Rod power per unit length: {linear_power} W/cm")
-
-#Setting up to build temperature solver
+#Setting up to build temperature solver. Conductivities depend only on the materials, so the temperature matrix is built and factorized once.
 thermo_props = create_thermoprop_dense_matrices(mat_id_array, ["density", "specific_heat", "thermal_conductivity"], "src/materials/thermophysical.yaml")
-k = thermo_props[2]
-heat_gen_map_flattened = heat_gen_map.ravel(order='C') # W/cm^3
-k_x_faces, k_y_faces = harmonic_averager(k)
+k_conductivity = thermo_props[2]
+k_x_faces, k_y_faces = harmonic_averager(k_conductivity)
 
 # Extract internal cell indices and their corresponding 1D neighbor indices
 # Central cells (excluding outer boundaries)
@@ -71,8 +42,6 @@ k_grid, inner_k, west_k, east_k, north_k, south_k = create_column_major_cell_ind
 
 #Instead of indices, we will now do basically the same thing but with the harmonically averaged conductivities at the faces
 a_Central, a_West, a_East, a_North, a_South = harmonic_averages_to_sparse_entries(k_x_faces, k_y_faces)
-
-T_BOUNDARY = 300.0 #K
 
 top_boundary    = k_grid[0, :].ravel(order='C')
 bottom_boundary = k_grid[-1, :].ravel(order='C')
@@ -97,25 +66,68 @@ vals = np.hstack([
     np.ones_like(fixed_k, dtype=np.float64),
 ])
 
-# 5. Build full CSR matrix of size (N, N)
-N = mat_id_array.size
-A_temperature = sps.csr_matrix((vals, (rows, cols)), shape=(N, N))
-b_temperature = np.zeros(N)
-generation = heat_gen_map_flattened*h_cell**2
-b_temperature[rod_inner_k] = generation[rod_inner_k]
-b_temperature[fixed_k] = T_BOUNDARY
+# 5. Build full CSR matrix of size (N_cells, N_cells). It does not depend on the temperature, so it is factorized once and reused by the Picard loop
+N_cells = mat_id_array.size
+A_temperature = sps.csr_matrix((vals, (rows, cols)), shape=(N_cells, N_cells))
+temperature_solver = spla.splu(A_temperature.tocsc())
 
 
-# Solve the linear system
-T = sp.sparse.linalg.spsolve(A_temperature, b_temperature)
-T_min = np.min(T[rod_k])
-T_max = np.max(T[rod_k])
-print(f"Max temperature in rod: {T_max}")
-print(f"Min temperature in rod: {T_min}")
+# ======================================================================================================
+# Picard loop (temperature <-> neutronics)
+#   1. interpolate A, F (and the fission cross section) to the current fuel temperature field
+#   2. solve the eigenvalue problem for the flux shape and k
+#   3. scale the flux to the requested power and get the heat generation map
+#   4. solve the steady state temperature distribution (water and boundary pinned to T_BOUNDARY)
+#   5. relax and check convergence on the fuel temperature and k; repeat
+# ======================================================================================================
+energy_per_fission = 200e6 * 1.60218e-19 # 200 MeV in Joules
+MAX_PICARD_ITERS = 50
+TEMPERATURE_TOL = 1.0 # K, max change of any cell temperature between iterations
+K_TOL = 1e-5
+RELAXATION = 1.0 # 1.0 = no relaxation; lower values damp the temperature update
 
+Temperature_2D = np.full(mat_id_array.shape, T_BOUNDARY) #Starting guess, uniform temperature
+k_old = None
+for picard_iter in range(MAX_PICARD_ITERS):
+    # 1-2. Neutronics at the current temperatures. Fuel temperatures outside the tabulated range raise a ValueError
+    A, F, fission_xs = interpolate_matrices(interp, Temperature_2D)
+    k, phi, iterations = perform_scaled_power_iteration(A, F, G, N, max_iters=1000, k_0=1.0, tol=1e-6)
+    k_entries.append(k)
 
-# Reshape the solution back to the 2D mesh
-Temperature_2D = T.reshape(mat_id_array.shape)
+    # 3. Flux shape is known; the magnitude is set from the fuel-average heat generation.
+    #  The scaling is a scalar multiplier on phi so the shape is preserved.
+    phi, heat_gen_map = normalize_fission_heat(
+        phi, fission_xs, rod_mask, VOL_HEAT_RATE, energy_per_fission
+    )
+    # A 2D cross section gives power per unit axial length; h_cell is in cm.
+    linear_power = np.sum(heat_gen_map) * h_cell**2
+
+    # 4. Temperature solve
+    b_temperature = np.zeros(N_cells)
+    generation = heat_gen_map.ravel(order='C') * h_cell**2 # W/cm^3 -> W/cm
+    b_temperature[rod_inner_k] = generation[rod_inner_k]
+    b_temperature[fixed_k] = T_BOUNDARY
+    T_new = temperature_solver.solve(b_temperature).reshape(mat_id_array.shape)
+
+    # 5. Relax and check convergence
+    T_change = np.max(np.abs(T_new - Temperature_2D))
+    Temperature_2D = Temperature_2D + RELAXATION * (T_new - Temperature_2D)
+    average_temperature.append(np.mean(Temperature_2D[rod_mask]))
+    k_change = np.inf if k_old is None else abs(k - k_old)
+    k_old = k
+    print(f"Picard {picard_iter + 1}: k = {k:.6f}, max fuel T = {np.max(Temperature_2D[rod_mask]):.2f} K, "
+          f"max dT = {T_change:.3e} K, dk = {k_change:.3e}, power iterations = {iterations}")
+    if T_change < TEMPERATURE_TOL and k_change < K_TOL:
+        print(f"Picard loop converged after {picard_iter + 1} iterations")
+        break
+else:
+    print(f"Picard loop did not converge after {MAX_PICARD_ITERS} iterations")
+# ====================================== end of Picard loop ============================================
+
+print(f"Fuel-average heat generation: {np.mean(heat_gen_map[rod_mask])} W/cm^3")
+print(f"Rod power per unit length: {linear_power} W/cm")
+print(f"Max temperature in rod: {np.max(Temperature_2D[rod_mask])}")
+print(f"Min temperature in rod: {np.min(Temperature_2D[rod_mask])}")
 
 # #heat map
 import matplotlib.pyplot as plt
