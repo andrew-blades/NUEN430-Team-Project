@@ -15,9 +15,10 @@ from materials.mgxs_data.mgxs_reader import *
 LAMBDAS = np.array([0.0124,0.0305,0.111,0.301,1.14,3.01]) #1->6 precursor groups
 BETAS = np.array([0.00021,0.00140,0.00126,0.00252,0.00074,0.00027]) #1->6 precursor groups
 #%%
-def time_loop(ppm1, duration = 1200, dt = 1):
+def time_loop(ppm1, duration = 300, dt = 1):
     """duration and dt (timestep) are both in seconds, duration must be an integer multiple of dt"""
-    T0=ce.T0
+    T0=ce.temp_solver(ce.phi, ce.fuel_xs)
+    #when saving temperatures use Temperature = sps.csr_array(T-300.0) #done so that water, which is all the same temperature, is not stored saving significant space
     ppm0=ce.PPM0
     A0 = ce.A
     F0 = ce.F/ce.k_eff #divide by k to get the initial state corrected since it will likely never be 1. exactly (proper way is to divide the nu by k but that is integrated with fission) using total fission as prompt fission
@@ -25,9 +26,10 @@ def time_loop(ppm1, duration = 1200, dt = 1):
     #C0 = f0/LAMBDAS #FIXME should this be simple element wise division? No I also don't think this can be done with inverse multiplication, need to somehow match the lambdas to the right precursor group
     #C0 = cps.csr_array([build_f_d_array(ce.N, ce.mat_id_array, ce.mgxs_list, ce.G, ce.h_cell, b)/l for b, l in zip(BETAS, LAMBDAS)]) #Should work but is not very efficient, also gigantic being N_g x (N_cells)**2 x N_d in size
     C0 = [(f_d@ce.phi)/l for f_d, l in zip(f0, LAMBDAS)] #now a list, needs f0 to be a list too, still not efficienct I suspect
-    V0inv = xs_interp(T0, ppm0)[1][9]
+    V0inv = xs_interp(T0, ppm0, no_water=True)[0][9] #FIXME replace with Vinv builder when completed
     #for t in range(duration/dt):
 
-# %%
-time_loop(17000)
+#%%
+T0=ce.temp_solver(ce.phi, ce.fuel_xs)
+ce.show_heat_map(T0)
 # %%

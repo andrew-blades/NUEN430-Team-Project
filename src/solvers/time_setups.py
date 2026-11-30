@@ -93,7 +93,8 @@ def xs_interp(temp, ppm, gen_temps = np.array([294, 300, 324, 350, 374, 400, 424
         to_return.append(fuel_interp_xs)
         return to_return
                                                                                                                                                 
-def build_delayed_fission_experimental(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:np.ndarray):                     
+def build_delayed_fission_experimental(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:np.ndarray):
+    #TODO likely delete this function                     
     #copied from build_fission_groups with necessary modifications to make it spit out delayed precursors                                       
     #TODO consider changing to use nu-delayed-fission from open-mc instead of the current approximation
     """Builds the fission block F_gh = diag_P(beta * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
@@ -126,6 +127,7 @@ def build_delayed_fission(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h
 
 def build_f_d_array(N, mat_id_array, mgxs_list, G, h_cell, beta):
     #copied from build_F_array changed only to accept the new build_delayed_fission
+    #TODO current thought is to pass the temperatures in place of or in addition to the mat_id_array and use that to call the needed cross section within build_delayed_fission  
     """Builds the delayed fission matrix f for the multi-group diffusion-time problem.
 
     Parameters:
