@@ -15,3 +15,10 @@ def normalize_fission_heat(phi, fuel_fission_xs, fuel_mask, average_heat_w_cm3, 
 
     scale = average_heat_w_cm3 / average_unscaled_heat
     return np.asarray(phi) * scale, heat_density * scale
+
+def get_isotherm(temp_map:np.ndarray, tol = 1e-1):
+    temp_map = np.round(temp_map/tol)*tol #bucketing values that are the same within tolerance
+    isotemps = np.unique(temp_map)
+    isotherm_ind = [np.where(temp_map == isotemp) for isotemp in isotemps]
+    #isotherm_ind[i] corresponds to array of indices at temperature = isotemps[i]
+    return isotemps, isotherm_ind, temp_map
