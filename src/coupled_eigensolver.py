@@ -123,8 +123,6 @@ def temp_solver(phi, fuel_xs, mat_id_array=mat_id_array, h_cell=h_cell):
     # Reshape the solution back to the 2D mesh
     Temperature_2D = T.reshape(mat_id_array.shape)
 
-    print(Temperature_2D)
-
     return Temperature_2D
 
 def sparse_heat_map(Temp_map):

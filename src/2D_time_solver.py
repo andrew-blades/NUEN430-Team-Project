@@ -8,6 +8,7 @@ import cupyx.scipy.sparse.linalg as cpla
 from solvers.diffusion_setups import *
 import coupled_eigensolver as ce #currently runs entire file will need to functionalize ce file to stop this
 from solvers.time_setups import *
+from solvers.heat_generation import get_isotherm
 
 from materials.mgxs_data.mgxs_reader import *
 #%%
@@ -29,7 +30,15 @@ def time_loop(ppm1, duration = 300, dt = 1):
     V0inv = xs_interp(T0, ppm0, no_water=True)[0][9] #FIXME replace with Vinv builder when completed
     #for t in range(duration/dt):
 
-#%%
+# %%
 T0=ce.temp_solver(ce.phi, ce.fuel_xs)
-ce.show_heat_map(T0)
+ce.sparse_heat_map(sps.csr_array(T0-300.0), 'raw')
+#%%
+aq, wq, T0 = get_isotherm(T0,1e-3)
+Temperature = sps.csr_array(T0-300.0)
+ce.sparse_heat_map(Temperature, 1e-3)
+# %%
+aq, wq, T0 = get_isotherm(T0,100)
+Temperature = sps.csr_array(T0-300.0)
+ce.sparse_heat_map(Temperature, 100)
 # %%

@@ -4,6 +4,7 @@ import scipy.sparse.linalg as spla
 from materials.mgxs_data.mgxs_reader import *
 
 #TODO add function to build Vinv the diag(inverse-velocity)
+#TODO add function to build C0
 #TODO add function to build lambda*chi_d*C
 #TODO add function to build RHS from F, A, phi, sum(lambda*chi_d*C)
 
