@@ -18,13 +18,12 @@ def list_mgxs_temperatures(data_dir, ppm):
             temps.append(int(match.group(1)))
     return sorted(temps)
 
-def mgxs_read(fuel_temp, ppm, data_dir=None):
+def mgxs_read(fuel_temp, ppm, no_water=False, data_dir=None):
     """Read data from an h5 file with the filepath mgxs_{temp}K/mgxs_{temp}K_{ppm}ppm.h5, provide a FUEL temperature and boron ppm.
     data_dir is the folder holding the mgxs_{temp}K folders (defaults to the mgxs folder next to this file)"""
     mgxs_dict = {}
     mgxs_path = (
-        Path(__file__).resolve().parent
-        / "mgxs"
+        (Path(data_dir) if data_dir is not None else Path(__file__).resolve().parent / "mgxs")
         / f"mgxs_{fuel_temp}K"
         / f"mgxs_{fuel_temp}K_{ppm}ppm.h5"
     )

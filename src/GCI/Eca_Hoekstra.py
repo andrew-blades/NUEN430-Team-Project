@@ -1,13 +1,5 @@
-import csv
-
 import numpy as np
-import scipy as sp
 from scipy.optimize import minimize as sp_minimize
-import os
-import re
-from pathlib import Path
-import pandas as pd
-
 
 # VOL = 0.0494801
 # N_CELLS = np.array([
@@ -22,7 +14,7 @@ import pandas as pd
 # Refinement_metric = h[1:]/h[:-1]
 
 def calculate_h(volume:float, n_cells:np.ndarray):
-    h = (volume/n_cells)**(1/3)
+    h = (volume/n_cells)**(1/2)
     h = h/h[0] #Normalizing h
     ref_metric = h[1:]/h[:-1]
     return h, ref_metric
