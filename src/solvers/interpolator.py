@@ -12,6 +12,8 @@ from materials.mgxs_data.mgxs_reader import *
 import time
 
 class MGXSInterpolator():
+    """Pass the temperature and ppm points from which to read, and it caches them for fast interpolation of MGXS data.
+    """
     def __init__(self, temperature_entries:list, ppm_entries:list):
         self.temperature_entries = temperature_entries
         self.ppm_entries = ppm_entries
