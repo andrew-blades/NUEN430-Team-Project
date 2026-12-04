@@ -97,7 +97,8 @@ for picard_iter in range(MAX_PICARD_ITERS):
         temperature_1D,
         BORON_PPM,
         rod_mask_flattened,
-        water_temperature = T_BOUNDARY
+        water_temperature = T_BOUNDARY,
+        binning_tolerance = 0.1
     )
     time_end_interp = time()
     print(f"Interpolation time: {time_end_interp - time_start_interp:.3f} s")
