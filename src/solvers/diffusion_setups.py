@@ -60,7 +60,7 @@ def build_off_diagonal_scattering_matrix(N:int, id_array:np.ndarray, mgxs:list, 
     block_A = sps.diags(-sig_s_hg*h_cell**2, 0, shape=(N*N, N*N), format='csr')
     return block_A
     
-def build_fission_group(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float):
+def build_fission_group(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, prompt_factor:float):
     """Builds the fission block F_gh = diag_P(chi_g * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
     Water records have no fission data, so both chi and nu*Sigma_f are zero in water cells."""
     #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
@@ -69,7 +69,7 @@ def build_fission_group(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_c
     nu_sigma_f = nu_sigma_f_coeffs[id_array].ravel(order='C')
     chi = chi_coeffs[id_array].ravel(order='C')
 
-    block_F = sps.diags(chi*nu_sigma_f*h_cell**2, 0, shape=(N*N, N*N), format='csr')
+    block_F = sps.diags(chi*nu_sigma_f*prompt_factor*h_cell**2, 0, shape=(N*N, N*N), format='csr')
 
     return block_F
 
@@ -109,7 +109,7 @@ def build_LHS_array(mgxs_list, G, mat_id_array, N, h_cell):
     return LHS_arrays
 
 #TODO build F as as one Kronecker product, kron(chi_col, nu_sigma_f_row) with the spatial diagonal, instead of 130,000 separate blocks
-def build_F_array(mgxs_list, G, mat_id_array, N, h_cell):
+def build_F_array(mgxs_list, G, mat_id_array, N, h_cell, prompt_factor = 1.):
     """Builds the full fission matrix F for the multi-group diffusion problem.
 
     Parameters:
@@ -123,6 +123,8 @@ def build_F_array(mgxs_list, G, mat_id_array, N, h_cell):
         Number of energy groups.
     h_cell : float
         Cell width.
+    prompt_factor: float
+        The proportion of fission neutrons that are prompt, only used in the transient, otherwise left at default of 1.
 
     Returns:
     F : scipy.sparse.csr_matrix
@@ -131,7 +133,7 @@ def build_F_array(mgxs_list, G, mat_id_array, N, h_cell):
     RHS_arrays = np.empty((G, G), dtype=object)
     for g in range(G): #receiving group
         for h in range(G):
-            RHS_arrays[g, h] = build_fission_group(N, mat_id_array, mgxs_list, g, h, h_cell)
+            RHS_arrays[g, h] = build_fission_group(N, mat_id_array, mgxs_list, g, h, h_cell, prompt_factor)
 
     F = sps.block_array(RHS_arrays, format='csr')
     return F

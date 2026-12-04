@@ -167,73 +167,48 @@ def update_xs_by_temperature(
 
     return updated_xs
                                                                                                                                                 
-def build_delayed_fission_experimental(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:np.ndarray):
-    #TODO likely delete this function                     
-    #copied from build_fission_groups with necessary modifications to make it spit out delayed precursors                                       
-    #TODO consider changing to use nu-delayed-fission from open-mc instead of the current approximation
-    """Builds the fission block F_gh = diag_P(beta * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
-    Only the fuel is fissionable, so chi_g is a single scalar and water cells have nu*Sigma_f = 0.
-    beta in current iteration should a be a vector (no energy groups splitting)
-    experimental because I don't know how the 2d passed to diags will work"""
-    #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
-    nu_sigma_f_coeffs = np.array([material[6][h] if len(material) > 6 else 0.0 for material in mgxs])
-    nu_sigma_f = nu_sigma_f_coeffs[id_array].ravel(order='C')
-
-    #should return a matrix of shape n_d, n_g
-    #block_F = sps.csr_array(beta@(nu_sigma_f*h_cell**2).T)
-    #TODO will diagonals still work now that fission is a 2d not a vector? My suspicion is no
-    block_F = sps.diags(beta@(nu_sigma_f*h_cell**2).T, 0, shape=(N*N, N*N), format='csr')
-
-    return block_F
-
-def build_delayed_fission(N:int, isoTs:np.ndarray, isoT_inds:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:float):
+def build_delayed_fission(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:float):
     #copied from build_fission_groups with necessary modifications to make it spit out delayed precursors
     #TODO consider changing to use nu-delayed-fission from open-mc instead of the current approximation
     """Builds the fission block F_gh = diag_P(beta * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
     Only the fuel is fissionable, so chi_g is a single scalar and water cells have nu*Sigma_f = 0.
     beta in current iteration should a be a float for only one delayed group. This means this function will be needed to be run for each delayed group seperately"""
     #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
+  
+    nu_sigma_f_coeffs = np.array([material[6][h] if len(material) > 6 else 0.0 for material in mgxs])
+    nu_sigma_f = nu_sigma_f_coeffs[id_array].ravel(order='C')
+    block_F = sps.diags(beta*nu_sigma_f*h_cell**2, 0, shape=(N*N, N*N), format='csr')
 
-    #needs to index for temperature now
-    
-    #idea of this loop is to fill the isotherms 1 by 1 and add them together (overlay the arrays) which should create the correct temperature and spatially dependant 
-    block_F = sps.csr_array(shape=(N*N, N*N))
-    for i in range(len(isoTs)):
-        nu_sigma_f_coeffs = np.array([mgxs[i][6][h]])
-        nu_sigma_f = nu_sigma_f_coeffs[isoT_inds[i]].ravel(order='C')
-        block_F += sps.diags(beta*nu_sigma_f*h_cell**2, 0, shape=(N*N, N*N), format='csr')
-    
     return block_F
 
-def build_f_d_array(N, isoTs, isoT_inds, mgxs_list, G, h_cell, beta):
-    #copied from build_F_array changed only to accept the new build_delayed_fission
-    #TODO current thought is to pass the temperatures in place of or in addition to the mat_id_array and use that to call the needed cross section within build_delayed_fission  
-    """Builds the delayed fission matrix f for the multi-group diffusion-time problem.
+def build_f_d_array(mgxs_list, G, mat_id_array, N, h_cell, beta):
+    """Builds the full fission matrix F for the multi-group diffusion problem.
 
     Parameters:
     N : int
         Number of cells in one spatial dimension (assumes square grid).
     mat_id_array : np.ndarray
-        Array of material IDs for each spatial cell.
+        Array indexing MGXS entries for each spatial cell.
     mgxs_list : list
-        List of MGXS data for each material.
+        List of MGXS data for each cell.
     G : int
         Number of energy groups.
     h_cell : float
         Cell width.
+    beta: float
+        fraction of delayed neutrons in precursor group.
 
     Returns:
-    f : scipy.sparse.csr_matrix
-        delayed fission matrix assembled from the fission blocks.
+    F : scipy.sparse.csr_matrix
+        Full fission matrix assembled from the fission blocks.
     """
     RHS_arrays = np.empty((G, G), dtype=object)
-    for g in range(G): #receiving group
+    for g in range(G): #receiving group, maybe not needed here
         for h in range(G):
-            RHS_arrays[g, h] = build_delayed_fission(N, isoTs, isoT_inds, mgxs_list, g, h, h_cell, beta)
+            RHS_arrays[g, h] = build_delayed_fission(N, mat_id_array, mgxs_list, g, h, h_cell, beta)
 
-    #TODO does this need modification to accept the 2D array?
-    f = sps.block_array(RHS_arrays, format='csr')
-    return f
+    F = sps.block_array(RHS_arrays, format='csr')
+    return F
 
 def sparse_visualizer(sparse_array):
     #TODO testing use only, remove from final version

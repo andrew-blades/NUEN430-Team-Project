@@ -87,20 +87,19 @@ K_TOL = 1e-5
 RELAXATION = 1.0 # 1.0 = no relaxation; lower values damp the temperature update
 
 temperature_2D = np.full(mat_id_array.shape, T_BOUNDARY) #Starting guess, uniform temperature
-temperature_1D = temperature_2D.ravel(order='C')
 k_old = None
 for picard_iter in range(MAX_PICARD_ITERS):
 
     temperature_1D = temperature_2D.ravel(order='C')
-    time_start_interp = time()
+    #time_start_interp = time()
     mgxs_list = mgxs_interpolator.update_xs_by_temperature(
         temperature_1D,
         BORON_PPM,
         rod_mask_flattened,
         water_temperature = T_BOUNDARY
     )
-    time_end_interp = time()
-    print(f"Interpolation time: {time_end_interp - time_start_interp:.3f} s")
+    #time_end_interp = time()
+    #print(f"Interpolation time: {time_end_interp - time_start_interp:.3f} s")
     G = len(mgxs_list[0][1])
     fission_xs = np.array([
         cell_xs[4] if len(cell_xs) > 4 else np.zeros(G)
