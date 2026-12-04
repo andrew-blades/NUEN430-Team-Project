@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from time import time
 import numpy as np
 import scipy as sp
 import scipy.sparse as sps
@@ -9,27 +10,26 @@ from meshing.property_application import *
 from solvers.solver_setups import *
 from solvers.diffusion_setups import *
 from solvers.heat_generation import normalize_fission_heat
-from solvers.xs_interpolation import build_interpolation_state, interpolate_matrices
+from solvers.interpolator import MGXSInterpolator
 
 k_entries = []
 average_temperature = []
 VOL_HEAT_RATE = 30 # Fuel-average heat generation, W/cm^3
-N = 100
+N = 800
 MGXS_DIR = Path(__file__).resolve().parent / "materials" / "mgxs_data" / "k_eff_1" / "mgxs"
-BORON_PPM = 16488
+BORON_PPM = 17250 #16488
 T_BOUNDARY = 300.0 #K, water and outer boundary are clamped to this before every temperature solve
+
+#Instantiate interpolator
+mgxs_interpolator = MGXSInterpolator([294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200], [17000, 17500, 18000])
 
 #Setting up material arrays and cell indices
 mat_id_array, h_cell = build_single_rod_mesh(n=N, quarter=False)
 mat_id_array_flattened = mat_id_array.flatten(order='C') #Flattened array of material IDs in column-major order
 rod_mask = mat_id_array == 1
+rod_mask_flattened = rod_mask.ravel(order='C')
 
-#Reading cross section data at every tabulated fuel temperature and building the interpolated LHS (A) and RHS (F) matrices.
-#A and F are overwritten in place by interpolate_matrices(interp, T_field); T_field is the per-cell fuel temperature in K.
-interp = build_interpolation_state(MGXS_DIR, BORON_PPM, mat_id_array, h_cell, water_temp=300)
-G = interp['G']
-print(f"{G} energy groups, fuel temperatures {interp['temps'][0]:.0f}-{interp['temps'][-1]:.0f} K ({interp['temps'].size} tabulated)")
-print(f"finished creating interpolator")
+
 
 #Setting up to build temperature solver. Conductivities depend only on the materials, so the temperature matrix is built and factorized once.
 thermo_props = create_thermoprop_dense_matrices(mat_id_array, ["density", "specific_heat", "thermal_conductivity"], "src/materials/thermophysical.yaml")
@@ -86,11 +86,34 @@ TEMPERATURE_TOL = 1.0 # K, max change of any cell temperature between iterations
 K_TOL = 1e-5
 RELAXATION = 1.0 # 1.0 = no relaxation; lower values damp the temperature update
 
-Temperature_2D = np.full(mat_id_array.shape, T_BOUNDARY) #Starting guess, uniform temperature
+temperature_2D = np.full(mat_id_array.shape, T_BOUNDARY) #Starting guess, uniform temperature
+temperature_1D = temperature_2D.ravel(order='C')
 k_old = None
 for picard_iter in range(MAX_PICARD_ITERS):
-    # 1-2. Neutronics at the current temperatures. Fuel temperatures outside the tabulated range raise a ValueError
-    A, F, fission_xs = interpolate_matrices(interp, Temperature_2D)
+
+    temperature_1D = temperature_2D.ravel(order='C')
+    time_start_interp = time()
+    mgxs_list = mgxs_interpolator.update_xs_by_temperature(
+        temperature_1D,
+        BORON_PPM,
+        rod_mask_flattened,
+        water_temperature = T_BOUNDARY
+    )
+    time_end_interp = time()
+    print(f"Interpolation time: {time_end_interp - time_start_interp:.3f} s")
+    G = len(mgxs_list[0][1])
+    fission_xs = np.array([
+        cell_xs[4] if len(cell_xs) > 4 else np.zeros(G)
+        for cell_xs in mgxs_list
+    ])
+    mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
+
+    A = sps.block_array(
+        build_LHS_array(mgxs_list, G, mgxs_index_array, N, h_cell),
+        format='csr',
+    )
+    F = build_F_array(mgxs_list, G, mgxs_index_array, N, h_cell)
+
     k, phi, iterations = perform_scaled_power_iteration(A, F, G, N, max_iters=1000, k_0=1.0, tol=1e-6)
     k_entries.append(k)
 
@@ -110,12 +133,12 @@ for picard_iter in range(MAX_PICARD_ITERS):
     T_new = temperature_solver.solve(b_temperature).reshape(mat_id_array.shape)
 
     # 5. Relax and check convergence
-    T_change = np.max(np.abs(T_new - Temperature_2D))
-    Temperature_2D = Temperature_2D + RELAXATION * (T_new - Temperature_2D)
-    average_temperature.append(np.mean(Temperature_2D[rod_mask]))
+    T_change = np.max(np.abs(T_new - temperature_2D))
+    temperature_2D = temperature_2D + RELAXATION * (T_new - temperature_2D)
+    average_temperature.append(np.mean(temperature_2D[rod_mask]))
     k_change = np.inf if k_old is None else abs(k - k_old)
     k_old = k
-    print(f"Picard {picard_iter + 1}: k = {k:.6f}, max fuel T = {np.max(Temperature_2D[rod_mask]):.2f} K, "
+    print(f"Picard {picard_iter + 1}: k = {k:.6f}, max fuel T = {np.max(temperature_2D[rod_mask]):.2f} K, "
           f"max dT = {T_change:.3e} K, dk = {k_change:.3e}, power iterations = {iterations}")
     if T_change < TEMPERATURE_TOL and k_change < K_TOL:
         print(f"Picard loop converged after {picard_iter + 1} iterations")
@@ -126,12 +149,12 @@ else:
 
 print(f"Fuel-average heat generation: {np.mean(heat_gen_map[rod_mask])} W/cm^3")
 print(f"Rod power per unit length: {linear_power} W/cm")
-print(f"Max temperature in rod: {np.max(Temperature_2D[rod_mask])}")
-print(f"Min temperature in rod: {np.min(Temperature_2D[rod_mask])}")
+print(f"Max temperature in rod: {np.max(temperature_2D[rod_mask])}")
+print(f"Min temperature in rod: {np.min(temperature_2D[rod_mask])}")
 
 # #heat map
 import matplotlib.pyplot as plt
-plt.imshow(Temperature_2D, origin='lower', cmap='hot', interpolation='nearest')
+plt.imshow(temperature_2D, origin='lower', cmap='hot', interpolation='nearest')
 plt.colorbar(label='Temperature (K)')
 plt.show()
 

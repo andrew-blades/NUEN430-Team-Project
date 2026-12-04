@@ -162,16 +162,15 @@ class MGXSInterpolator():
             temperatures_1D: np.ndarray,
             ppm: float,
             fuel_mask: np.ndarray,
+            water_temperature: float
         ) -> list:
-        """Interpolate fuel cross sections and preserve the full temperature ordering.
+        """Return one complete MGXS record per spatial cell.
 
-        The returned list is ordered as scattering, absorption, total, diffusion,
-        fission, chi, nu-fission, delayed chi, and inverse velocity. Scattering
-        contains one sparse matrix per cell and uses None for non-fuel cells. Each
-        other entry uses its leading axis for cells and contains NaN for non-fuel
-        cells. Decay rates and betas are intentionally excluded.
-
-        Secondary axis has energy from highst (0) to lowest (N-1). ie [0,0] is first cell, highest energy group
+        Each fuel record is ordered as scattering, absorption, total, diffusion,
+        fission, chi, nu-fission, delayed chi, and inverse velocity. Water records
+        contain scattering, absorption, total, and diffusion. The outer list
+        follows the input-cell order, so the result is indexed as
+        ``mgxs[cell][cross_section][group]``. Decay rates and betas are excluded.
         """
         #TODO #7 implement decay rate and betas return during interpolation
         temperatures = np.asarray(temperatures_1D)
@@ -192,49 +191,34 @@ class MGXSInterpolator():
         #Set them in dictionaries first to prevent duplicate interpolation calls first
         unique_fuel_temperatures = list(dict.fromkeys(temperatures[mask].tolist()))
         fuel_xs_by_temperature = {
-            temp: self.xs_interp(temp, ppm, no_water=True)[0]
+            temp: self.xs_interp(temp, ppm, no_water=True)[0][:9]
             for temp in unique_fuel_temperatures
         }
-
-        first_xs = fuel_xs_by_temperature[unique_fuel_temperatures[0]]
-
-        #Setting all entries for scattering matrices, using None for non-fuel cells
-        #They all start as None, then fuel cells overwrite None
-        scattering = [None] * temperatures.size
-        for cell_index in np.flatnonzero(mask):
-            temperature = temperatures[cell_index].item()
-            scattering[cell_index] = fuel_xs_by_temperature[temperature][0]
-
-        updated_xs = [scattering]
-        for xs_index in range(1, 9):
-            # The first fuel result gives the expected shape for this cross section.
-            # Its leading axis is prepended for one row per input cell below.
-            sample = np.asarray(first_xs[xs_index])
-            values = np.full(
-                (temperatures.size, *sample.shape),
-                np.nan,
-                dtype=np.result_type(sample.dtype, np.float64),
-            )
-            for cell_index in np.flatnonzero(mask):
-                temperature = temperatures[cell_index].item()
-                cell_values = np.asarray(
-                    fuel_xs_by_temperature[temperature][xs_index]
-                )
-                # Reject mismatched shapes so an accidental change to the MGXS data
-                # cannot silently produce a wrongly shaped solver input.
-                if cell_values.shape != sample.shape:
+        sample_xs = fuel_xs_by_temperature[unique_fuel_temperatures[0]]
+        for fuel_xs in fuel_xs_by_temperature.values():
+            if len(fuel_xs) < len(sample_xs):
+                raise ValueError("interpolated cross sections have inconsistent lengths")
+            for xs_index, sample in enumerate(sample_xs):
+                if fuel_xs[xs_index].shape != sample.shape:
                     raise ValueError("interpolated cross sections have inconsistent shapes")
-                # Copy this cross section into the row corresponding to the original
-                # cell index. Rows outside the fuel mask remain NaN.
-                values[cell_index] = cell_values
-            updated_xs.append(values)
 
-        return updated_xs
+        water_xs = self.xs_interp(
+            water_temperature,
+            ppm,
+            no_water=False,
+        )[0]
+
+        return [
+            fuel_xs_by_temperature[temperature.item()]
+            if is_fuel
+            else water_xs
+            for temperature, is_fuel in zip(temperatures, mask)
+        ]
 
 
 if __name__ == "__main__":
     interpolator = MGXSInterpolator([294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200], [17000, 17500, 18000])
     temperatures_1D = np.array([300, 312, 350, 530, 400])
     fuel_mask = np.array([True, True, True, True, True])
-    updated_xs = interpolator.update_xs_by_temperature(temperatures_1D, 17000, fuel_mask)
+    updated_xs = interpolator.update_xs_by_temperature(temperatures_1D, 17000, fuel_mask, 300)
     print(updated_xs)
