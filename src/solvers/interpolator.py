@@ -20,7 +20,12 @@ class MGXSInterpolator():
         self.cached_xs = {(temp, ppm): None for temp in self.temperature_entries for ppm in self.ppm_entries}
         self._cache_mgxs()
 
-
+    def _get_isotherm(self, temperatures, tol = 1e-1):
+        temp_map = np.round(temperatures/tol)*tol #bucketing values that are the same within tolerance
+        isotemps = np.unique(temp_map)
+        isotherm_ind = [np.where(temp_map == isotemp) for isotemp in isotemps]
+        #isotherm_ind[i] corresponds to array of indices at temperature = isotemps[i]
+        return isotemps, isotherm_ind, temp_map
 
     def _get_mem_size(self):
         """AI generated - I wanted a dev option to see how much memory caching cost"""
@@ -162,7 +167,8 @@ class MGXSInterpolator():
             temperatures_1D: np.ndarray,
             ppm: float,
             fuel_mask: np.ndarray,
-            water_temperature: float
+            water_temperature: float,
+            binning_tolerance:float = None
         ) -> list:
         """Return one complete MGXS record per spatial cell.
 
@@ -170,7 +176,9 @@ class MGXSInterpolator():
         fission, chi, nu-fission, delayed chi, and inverse velocity. Water records
         contain scattering, absorption, total, and diffusion. The outer list
         follows the input-cell order, so the result is indexed as
-        ``mgxs[cell][cross_section][group]``. Decay rates and betas are excluded.
+        ``mgxs[cell][cross_section][group]``. A nonzero ``binning_tolerance``
+        groups nearby fuel temperatures before interpolation. Decay rates and
+        betas are excluded.
         """
         #TODO #7 implement decay rate and betas return during interpolation
         temperatures = np.asarray(temperatures_1D)
@@ -186,14 +194,24 @@ class MGXSInterpolator():
             raise TypeError("fuel_mask must contain booleans")
         if not np.any(mask):
             raise ValueError("fuel_mask must select at least one fuel temperature")
-        #TODO #8 implement optional binning (to reduce the number of interpolation calls)
+        fuel_temperatures = temperatures[mask]
+        if binning_tolerance is not None and binning_tolerance != 0:
+            isotemps, _, fuel_temperature_map = self._get_isotherm(
+                fuel_temperatures,
+                tol=binning_tolerance,
+            )
+            unique_fuel_temperatures = isotemps.tolist()
+        else:
+            fuel_temperature_map = fuel_temperatures
+            unique_fuel_temperatures = list(
+                dict.fromkeys(fuel_temperatures.tolist())
+            )
 
-        #Set them in dictionaries first to prevent duplicate interpolation calls first
-        unique_fuel_temperatures = list(dict.fromkeys(temperatures[mask].tolist()))
         fuel_xs_by_temperature = {
             temp: self.xs_interp(temp, ppm, no_water=True)[0][:9]
             for temp in unique_fuel_temperatures
         }
+
         sample_xs = fuel_xs_by_temperature[unique_fuel_temperatures[0]]
         for fuel_xs in fuel_xs_by_temperature.values():
             if len(fuel_xs) < len(sample_xs):
@@ -208,11 +226,12 @@ class MGXSInterpolator():
             no_water=False,
         )[0]
 
+        fuel_temperature_iterator = iter(fuel_temperature_map.tolist())
         return [
-            fuel_xs_by_temperature[temperature.item()]
+            fuel_xs_by_temperature[next(fuel_temperature_iterator)]
             if is_fuel
             else water_xs
-            for temperature, is_fuel in zip(temperatures, mask)
+            for is_fuel in mask
         ]
 
 
