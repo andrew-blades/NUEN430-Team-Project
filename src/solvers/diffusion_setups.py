@@ -12,9 +12,9 @@ def build_penta_diagonal_matrix(N:int, id_array:np.ndarray, mgxs:list, scatter_d
 
     Args:
         N (int): Number of spatial cells along one dimension (assumes square grid)
-        id_array (np.ndarray): N x N array of material IDs for each cell, in row-major order
-        mgxs (list): List of multi-group cross section data for each material, [scatter, absorption, total, D, ...]. The order of materials should match the IDs in id_array
-        scatter_diags (list): Dense 1D arrays of the g->g scattering cross sections (m[0].diagonal()) for each material, computed once outside the group loop. Same order as mgxs
+        id_array (np.ndarray): N x N array indexing entries in mgxs for each cell
+        mgxs (list): Multi-group cross section records for materials or individual cells, ordered as [scatter, absorption, total, D, ...]
+        scatter_diags (list): Dense 1D arrays of the g->g scattering cross sections (m[0].diagonal()) for each MGXS entry, computed once outside the group loop
         g (int): Index of the current group for which the matrix is being built
         h_cell (float): Cell length (assumed square cells)
     Returns:
@@ -62,14 +62,14 @@ def build_off_diagonal_scattering_matrix(N:int, id_array:np.ndarray, mgxs:list, 
     
 def build_fission_group(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float):
     """Builds the fission block F_gh = diag_P(chi_g * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
-    Only the fuel is fissionable, so chi_g is a single scalar and water cells have nu*Sigma_f = 0."""
+    Water records have no fission data, so both chi and nu*Sigma_f are zero in water cells."""
     #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
     nu_sigma_f_coeffs = np.array([material[6][h] if len(material) > 6 else 0.0 for material in mgxs])
+    chi_coeffs = np.array([material[5][g] if len(material) > 5 else 0.0 for material in mgxs])
     nu_sigma_f = nu_sigma_f_coeffs[id_array].ravel(order='C')
-    #chi_g as a scalar, taken from the fuel (index 5)
-    chi_g = mgxs[1][5][g]
+    chi = chi_coeffs[id_array].ravel(order='C')
 
-    block_F = sps.diags(chi_g*nu_sigma_f*h_cell**2, 0, shape=(N*N, N*N), format='csr')
+    block_F = sps.diags(chi*nu_sigma_f*h_cell**2, 0, shape=(N*N, N*N), format='csr')
 
     return block_F
 
@@ -78,11 +78,11 @@ def build_LHS_array(mgxs_list, G, mat_id_array, N, h_cell):
 
     Parameters:
     mgxs_list : list
-        List of MGXS data for each material.
+        List of MGXS data for each cell.
     G : int
         Number of energy groups.
     mat_id_array : np.ndarray
-        Array of material IDs for each spatial cell.
+        Array indexing MGXS entries for each spatial cell.
     N : int
         Number of cells in one spatial dimension (assumes square grid).
     h_cell : float
@@ -109,16 +109,16 @@ def build_LHS_array(mgxs_list, G, mat_id_array, N, h_cell):
     return LHS_arrays
 
 #TODO build F as as one Kronecker product, kron(chi_col, nu_sigma_f_row) with the spatial diagonal, instead of 130,000 separate blocks
-def build_F_array(N, mat_id_array, mgxs_list, G, h_cell):
+def build_F_array(mgxs_list, G, mat_id_array, N, h_cell):
     """Builds the full fission matrix F for the multi-group diffusion problem.
 
     Parameters:
     N : int
         Number of cells in one spatial dimension (assumes square grid).
     mat_id_array : np.ndarray
-        Array of material IDs for each spatial cell.
+        Array indexing MGXS entries for each spatial cell.
     mgxs_list : list
-        List of MGXS data for each material.
+        List of MGXS data for each cell.
     G : int
         Number of energy groups.
     h_cell : float
