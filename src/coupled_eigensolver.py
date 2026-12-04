@@ -15,7 +15,7 @@ from solvers.interpolator import MGXSInterpolator
 k_entries = []
 average_temperature = []
 VOL_HEAT_RATE = 30 # Fuel-average heat generation, W/cm^3
-N = 800
+N = 100
 MGXS_DIR = Path(__file__).resolve().parent / "materials" / "mgxs_data" / "k_eff_1" / "mgxs"
 BORON_PPM = 17250 #16488
 T_BOUNDARY = 300.0 #K, water and outer boundary are clamped to this before every temperature solve
@@ -84,7 +84,7 @@ energy_per_fission = 200e6 * 1.60218e-19 # 200 MeV in Joules
 MAX_PICARD_ITERS = 50
 TEMPERATURE_TOL = 1.0 # K, max change of any cell temperature between iterations
 K_TOL = 1e-5
-RELAXATION = 1.0 # 1.0 = no relaxation; lower values damp the temperature update
+RELAXATION = 0.7 # 1.0 = no relaxation; lower values damp the temperature update
 
 temperature_2D = np.full(mat_id_array.shape, T_BOUNDARY) #Starting guess, uniform temperature
 temperature_1D = temperature_2D.ravel(order='C')
@@ -120,7 +120,7 @@ for picard_iter in range(MAX_PICARD_ITERS):
     # 3. Flux shape is known; the magnitude is set from the fuel-average heat generation.
     #  The scaling is a scalar multiplier on phi so the shape is preserved.
     phi, heat_gen_map = normalize_fission_heat(
-        phi, fission_xs, rod_mask, VOL_HEAT_RATE, energy_per_fission
+        phi, fission_xs, rod_mask, VOL_HEAT_RATE, energy_per_fission, h_cell
     )
     # A 2D cross section gives power per unit axial length; h_cell is in cm.
     linear_power = np.sum(heat_gen_map) * h_cell**2
@@ -146,6 +146,7 @@ for picard_iter in range(MAX_PICARD_ITERS):
 else:
     print(f"Picard loop did not converge after {MAX_PICARD_ITERS} iterations")
 # ====================================== end of Picard loop ============================================
+heat_gen_map = heat_gen_map.reshape(mat_id_array.shape)
 
 print(f"Fuel-average heat generation: {np.mean(heat_gen_map[rod_mask])} W/cm^3")
 print(f"Rod power per unit length: {linear_power} W/cm")

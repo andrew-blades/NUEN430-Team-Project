@@ -1,19 +1,19 @@
 import numpy as np
 
 
-def normalize_fission_heat(phi, fuel_fission_xs, fuel_mask, average_heat_w_cm3, energy_per_fission):
+def normalize_fission_heat(phi, fuel_fission_xs, fuel_mask, average_heat_w_cm3, energy_per_fission, h_cell):
     """Scale group-major flux to the fuel-average heat rate; return flux and W/cm^3."""
-    fuel_mask = np.asarray(fuel_mask, dtype=bool)
-    fission_xs = np.asarray(fuel_fission_xs).reshape(-1)
+    fuel_mask = np.asarray(fuel_mask, dtype=bool).ravel()
+    fission_xs = np.asarray(fuel_fission_xs)  # (cells, groups)
+    num_cells, num_groups = fission_xs.shape
 
-    flux_by_group = np.asarray(phi).reshape((fission_xs.size, *fuel_mask.shape))
+    flux_by_cell = np.asarray(phi).reshape(num_groups, num_cells).T
     heat_density = energy_per_fission * np.sum(
-        flux_by_group * fission_xs[:, None, None], axis=0
+        fission_xs * flux_by_cell, axis=1
     )
     heat_density = np.where(fuel_mask, heat_density, 0.0)
-    average_unscaled_heat = np.mean(heat_density[fuel_mask])
 
-    scale = average_heat_w_cm3 / average_unscaled_heat
+    scale = average_heat_w_cm3 / np.mean(heat_density[fuel_mask])
     return np.asarray(phi) * scale, heat_density * scale
 
 def get_isotherm(temp_map:np.ndarray, tol = 1e-1):
