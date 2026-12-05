@@ -2,6 +2,8 @@ import numpy as np
 import scipy.sparse as sps
 import scipy.sparse.linalg as spla
 from materials.mgxs_data.mgxs_reader import *
+from solver_setups import create_column_major_cell_indices, harmonic_averager, harmonic_averages_to_sparse_entries
+from meshing.property_application import create_thermoprop_dense_matrices
 
 #TODO add function to build Vinv the diag(inverse-velocity)
 #TODO add function to build C0
@@ -253,8 +255,7 @@ def build_Vinv_array(mgxs_list, G, mat_id_array, N, h_cell, beta):
 
 def C_prod(f_d, phi:np.ndarray, N:int, E_edges:np.ndarray): #C produced from fission, if used for equilibrium C can be called directly but will result in lambda being baked in
     G = len(E_edges) - 1
-    phi_E = phi.reshape(N**2, G).sum(axis=0) #shapes it into spatial rows and energy colums then sums over the columns ([0,0]+[1,0]+...) (integrates over the energies)
-    #FIXME Properly integrate over energy
+    phi_E = np.trapezoid(phi.reshape(N**2, G),E_edges[1:],axis=0) #shapes it into spatial rows and energy colums then sums over the columns ([0,0]+[1,0]+...) (integrates over the energies) 
     C = f_d@phi_E
     return C
 
@@ -269,3 +270,69 @@ def build_lam_chi_C(id_array:np.ndarray, mgxs:list, h_cell:float, C:np.ndarray, 
     
     return lam*chiC*h_cell**2
 
+
+def fission_heat(phi, fuel_fission_xs, fuel_mask, energy_per_fission, h_cell):
+    """Scale group-major flux to the fuel-average heat rate; return flux and W/cm^3."""
+    fuel_mask = np.asarray(fuel_mask, dtype=bool).ravel()
+    fission_xs = np.asarray(fuel_fission_xs)  # (cells, groups)
+    num_cells, num_groups = fission_xs.shape
+
+    flux_by_cell = np.asarray(phi).reshape(num_groups, num_cells).T
+    heat_density = energy_per_fission * np.sum(
+        fission_xs * flux_by_cell, axis=1
+    )
+    heat_density = np.where(fuel_mask, heat_density, 0.0)
+
+    return np.asarray(phi), heat_density
+
+
+def temp_solver(phi, fission_xs, rod_mask, mat_id_array, N_cells, h_cell, energy_per_fission = 200e6 * 1.60218e-19, T_BOUNDARY=300.0):
+
+    k_grid, inner_k, west_k, east_k, north_k, south_k = create_column_major_cell_indices(mat_id_array)                                            
+    top_boundary    = k_grid[0, :].ravel(order='C')                                                                                               
+    bottom_boundary = k_grid[-1, :].ravel(order='C')                                                                                              
+    left_boundary   = k_grid[1:-1, 0].ravel(order='C')                                                                                            
+    right_boundary  = k_grid[1:-1, -1].ravel(order='C')                                                                                           
+    all_boundary_k = np.unique(np.hstack([top_boundary, bottom_boundary, left_boundary, right_boundary])) #Unique 1D indices of all boundary cells
+    water_k = np.flatnonzero(mat_id_array.ravel(order='C') == 0)                                                                                  
+    rod_k = np.flatnonzero(mat_id_array.ravel(order='C') == 1)                                                                                    
+    fixed_k = np.unique(np.hstack([all_boundary_k, water_k]))                                                                                     
+    rod_inner_mask = mat_id_array.ravel(order='C')[inner_k] == 1                                                                                  
+    rod_inner_k = inner_k[rod_inner_mask]                                                                                                         
+
+
+    thermo_props = create_thermoprop_dense_matrices(mat_id_array, ["density", "specific_heat", "thermal_conductivity"], "materials/thermophysical.yaml")
+    k_conductivity = thermo_props[2]
+    k_x_faces, k_y_faces = harmonic_averager(k_conductivity)
+    a_Central, a_West, a_East, a_North, a_South = harmonic_averages_to_sparse_entries(k_x_faces, k_y_faces)
+
+    rows = np.hstack([rod_inner_k, rod_inner_k, rod_inner_k, rod_inner_k, rod_inner_k, fixed_k])
+    cols = np.hstack([rod_inner_k, west_k[rod_inner_mask], east_k[rod_inner_mask], north_k[rod_inner_mask], south_k[rod_inner_mask], fixed_k])
+    vals = np.hstack([
+    a_Central[rod_inner_mask],
+    -a_West[rod_inner_mask],
+    -a_East[rod_inner_mask],
+    -a_North[rod_inner_mask],
+    -a_South[rod_inner_mask],
+    np.ones_like(fixed_k, dtype=np.float64),
+    ])
+
+    N_cells = mat_id_array.size
+    A_temperature = sps.csr_matrix((vals, (rows, cols)), shape=(N_cells, N_cells))
+    temperature_solver = spla.splu(A_temperature.tocsc())
+              
+    phi, heat_gen_map = fission_heat(                                          
+        phi, fission_xs, rod_mask, energy_per_fission, h_cell             
+    )                                                             
+
+
+    # A 2D cross section gives power per unit axial length; h_cell is in cm.             
+    linear_power = np.sum(heat_gen_map) * h_cell**2                                      
+    # 4. Temperature solve                                                               
+    b_temperature = np.zeros(N_cells)                                                    
+    generation = heat_gen_map.ravel(order='C') * h_cell**2 # W/cm^3 -> W/cm              
+    b_temperature[rod_inner_k] = generation[rod_inner_k]                                 
+    b_temperature[fixed_k] = T_BOUNDARY                                                  
+    T_new = temperature_solver.solve(b_temperature).reshape(mat_id_array.shape)          
+                  
+    return T_new   
