@@ -74,7 +74,8 @@ def mgxs_cont(temp, ppm, give_energies = False, no_water = False):
         water_cont = [mgxs_dict['Borated water']['s'], 
                           mgxs_dict['Borated water']['absorption'], 
                           mgxs_dict['Borated water']['total'],
-                          mgxs_dict['Borated water']['D']
+                          mgxs_dict['Borated water']['D'],
+                          mgxs_dict['Borated water']['inverse-velocity']
                           ]
         to_return.append(water_cont)       
 
@@ -86,9 +87,7 @@ def mgxs_cont(temp, ppm, give_energies = False, no_water = False):
                  mgxs_dict['U-ZrH fuel']['chi'],
                  mgxs_dict['U-ZrH fuel']['nu-fission'],
                  mgxs_dict['U-ZrH fuel']['chi-delayed'],
-                 mgxs_dict['U-ZrH fuel']['inverse-velocity'], #units of cm/s
-                 mgxs_dict['U-ZrH fuel']['decay-rate'],
-                 mgxs_dict['U-ZrH fuel']['beta']
+                 mgxs_dict['U-ZrH fuel']['inverse-velocity'] #units of cm/s, last for consistent indexing [-1] while still being compatible with older versions
                  ]
     to_return.append(fuel_cont)
     
