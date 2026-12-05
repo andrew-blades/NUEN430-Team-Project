@@ -252,7 +252,7 @@ def build_Vinv_array(mgxs_list, G, mat_id_array, N, h_cell, beta):
     return Vinv
 
 def C_prod(f_d, phi:np.ndarray, N:int, E_edges:np.ndarray): #C produced from fission, if used for equilibrium C can be called directly but will result in lambda being baked in
-    G = E_edges
+    G = len(E_edges) - 1
     phi_E = phi.reshape(N**2, G).sum(axis=0) #shapes it into spatial rows and energy colums then sums over the columns ([0,0]+[1,0]+...) (integrates over the energies)
     #FIXME Properly integrate over energy
     C = f_d@phi_E
