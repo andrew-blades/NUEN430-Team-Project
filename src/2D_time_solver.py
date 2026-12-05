@@ -18,7 +18,7 @@ P = 1 - np.sum(BETAS)
 bin_acc = 0.8 #0.8 is recommended size for performance based on testing, this is not covergent solve like the Picard loop so overall time should follow on xs_interp time savings, lower values are less performant
 E_edges = mgxs_cont(300, 17500, give_energies=True)[1]
 #%%
-
+#FIXME yeah this is forwards euler, to get backwards both time_loop and time_elements needs changing 
 def time_elements(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.ndarray, C:np.ndarray, k:float = 1): #k should only be used on the initial call to divide that first F by k
 
         F = build_F_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, prompt_factor=P)/k #divide by k to get the initial state corrected since it will likely never be k=1 exactly (proper way is to divide the nu by k but that is integrated with fission) using total fission as prompt fission
@@ -78,15 +78,16 @@ def time_loop(ppm1, duration = 300, dt = 1, mat_id_array = ce.mat_id_array, wate
     mgxs_index_array = np.arange(N * N).reshape(ce.mat_id_array.shape)
 
     for t in range(int(duration/dt)):
-        dphi:sps.csr_array = spla.solve(Vinv0, RHS0) * dt
+        dphi:sps.csr_array = spla.solve(Vinv0, RHS0) * dt #A*deltat maybe? 
 
 
         #TODO updated here; alternatively can have this as [1] just change arguments in later functions. This is more confusing but I think it should work like this because there is no need (by the solver) to keep the new and old values seperate
         #just need to be careful about the order
         phi1 = (phi0 + dphi).toarray() #dphi should have the same shape as phi so there should be no problems here
-        temperature_2D = ce.temp_solver(temperature_2D, phi1, fission_xs)[0] #TODO update to temperature uses the new flux but the old fission_xs, feels wrong but couldn't be any other way, I think?
 
+        temperature_2D = temp_solver(phi1, fission_xs, ce.rod_mask, ce.mat_id_array, N, ce.h_cell)[0] #TODO update to temperature uses the new flux but the old fission_xs, feels wrong but couldn't be any other way, I think?
         temperature_1D = temperature_2D.ravel(order='C')
+
         mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(temperature_1D, ppm1, ce.rod_mask_flattened, water_temperature = water_temperature, binning_tolerance = bin_acc)
         fission_xs = np.array([cell_xs[4] if len(cell_xs) > 4 else np.zeros(G) for cell_xs in mgxs_list])
         mgxs_index_array = np.arange(N * N).reshape(ce.mat_id_array.shape)
@@ -95,13 +96,15 @@ def time_loop(ppm1, duration = 300, dt = 1, mat_id_array = ce.mat_id_array, wate
         f_d0 = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
 
         dC = [(C_prod(f_d, phi1, N, G) - lam*C)*dt for f_d, C, lam in zip(f_d0, C0, LAMBDAS)] #FIXME should this be phi be ahead? if using phi0 then this just becomes 0. Currently thinking that it (and f_d) should because it is the new flux producing precursors.
-        C0 = (C0 + dC)
+        C0 = [Ci + dC for Ci,dCi in zip(C0,dC)]
 
         #update values / make new values old
         RHS0, Vinv0 = time_elements(N=N, mgxs_list = mgxs_list, mgxs_index_array=mgxs_index_array, phi=phi1, C=C0)   
 
         k_eff = np.sum(phi1)/np.sum(phi0) #FIXME might not be right
-        
+
+        phi0 = np.copy(phi1)
+
     return FloatingPointError #not sure what to return right now
         
 
