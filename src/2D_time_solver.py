@@ -31,7 +31,7 @@ def build_lam_chi_C_array(mgxs_list, G, mgxs_index_array, N, h_cell, C_g, p_num,
 
 
     
-    return energy_group_contributions
+    return energy_group_contributions.T.ravel(order="C") #To match (G, N^2 format)
 
 #%%
 
