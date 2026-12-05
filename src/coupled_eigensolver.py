@@ -17,7 +17,7 @@ average_temperature = []
 VOL_HEAT_RATE = 30 # Fuel-average heat generation, W/cm^3
 N = 100
 MGXS_DIR = Path(__file__).resolve().parent / "materials" / "mgxs_data" / "k_eff_1" / "mgxs"
-BORON_PPM = 17250 #16488
+BORON_PPM = 17_000 #16488
 T_BOUNDARY = 300.0 #K, water and outer boundary are clamped to this before every temperature solve
 
 #Instantiate interpolator
@@ -97,7 +97,7 @@ for picard_iter in range(MAX_PICARD_ITERS):
         BORON_PPM,
         rod_mask_flattened,
         water_temperature = T_BOUNDARY,
-        binning_tolerance = 0.1
+        binning_tolerance = 0.8
     )
     #time_end_interp = time()
     #print(f"Interpolation time: {time_end_interp - time_start_interp:.3f} s")
@@ -154,8 +154,10 @@ print(f"Max temperature in rod: {np.max(temperature_2D[rod_mask])}")
 print(f"Min temperature in rod: {np.min(temperature_2D[rod_mask])}")
 
 # #heat map
-import matplotlib.pyplot as plt
-plt.imshow(temperature_2D, origin='lower', cmap='hot', interpolation='nearest')
-plt.colorbar(label='Temperature (K)')
-plt.show()
+if __name__ == "__main__":
+    import matplotlib.pyplot as plt
+    plt.imshow(temperature_2D, origin='lower', cmap='hot', interpolation='nearest')
+    plt.colorbar(label='Temperature (K)')
+    plt.show()
+
 
