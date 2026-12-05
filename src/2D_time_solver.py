@@ -18,6 +18,22 @@ P = 1 - np.sum(BETAS)
 bin_acc = 0.8 #0.8 is recommended size for performance based on testing, this is not covergent solve like the Picard loop so overall time should follow on xs_interp time savings, lower values are less performant
 E_edges = mgxs_cont(300, 17500, give_energies=True)[1]
 #%%
+def build_lam_chi_C_array(mgxs_list, G, mgxs_index_array, N, h_cell, C_g, p_num, lam):
+    # assert np.shape(lam) == np.shape(np.array([0, 6]))
+    chi_d_cell = np.empty(len(mgxs_list))
+    for i, cell in enumerate(mgxs_list):
+        chi_d_cell[i] = cell[7][p_num]
+
+    # total neutron contribution from each cell (before splitting into energy groups) for a given precursor group
+    total_neutron_contribution = C_g * lam # lam should be float, so this is element-wise multiplication with C_g
+    # multiply by chi_d for each cell to get the contribution in each energy group
+    energy_group_contributions = total_neutron_contribution[:, None] * chi_d_cell
+
+
+    
+    return energy_group_contributions
+
+#%%
 
 def time_elements(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.ndarray, C:np.ndarray, k:float = 1): #k should only be used on the initial call to divide that first F by k
 
@@ -27,7 +43,7 @@ def time_elements(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.nda
 
         #function to build the lamda x chi_d x C array which should have shape == phi.shape, C0 is a list with 6 elements (1 for each delayed group) and each element has shape phi.shape/N_g, 
         # plan is to have it use chi_d and C to build the 2D version and then ravel it out to a vector
-        lXC = [build_lam_chi_C_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, Ci, i_d, lam) for i_d, (Ci, lam) in enumerate(zip(C, LAMBDAS))]
+        lXC = [build_lam_chi_C_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, Ci, precursor_group_num, lam) for precursor_group_num, (Ci, lam) in enumerate(zip(C, LAMBDAS))]
 
         lXC_sum = np.zeros_like(C[0], dtype = 'float64')
         for i in range(len(C)): #this loop can be replaced with lXC_sum lXC[0] + lXC[1] + lXC[2] + ....since the 
@@ -103,11 +119,9 @@ def time_loop(ppm1, duration = 300, dt = 1, mat_id_array = ce.mat_id_array, wate
         k_eff = np.sum(phi1)/np.sum(phi0) #FIXME might not be right
         
     return FloatingPointError #not sure what to return right now
-        
+ 
 
-     
-
-
-
+# if __name__ == "__main__":
+#     time_loop(ppm1=ce.BORON_PPM, duration=1, dt=1)
 
 # %%
