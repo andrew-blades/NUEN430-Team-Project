@@ -16,6 +16,7 @@ LAMBDAS = np.array([0.0124,0.0305,0.111,0.301,1.14,3.01]) #1->6 precursor groups
 BETAS = np.array([0.00021,0.00140,0.00126,0.00252,0.00074,0.00027]) #1->6 precursor groups
 P = 1 - np.sum(BETAS)
 bin_acc = 0.8 #0.8 is recommended size for performance based on testing, this is not covergent solve like the Picard loop so overall time should follow on xs_interp time savings, lower values are less performant
+E_edges = mgxs_cont(300, 17500, give_energies=True)[1]
 #%%
 
 def time_elements(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.ndarray, C:np.ndarray, k:float = 1): #k should only be used on the initial call to divide that first F by k
@@ -87,7 +88,6 @@ def time_loop(ppm1, duration = 300, dt = 1, mat_id_array = ce.mat_id_array, wate
 
         temperature_1D = temperature_2D.ravel(order='C')
         mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(temperature_1D, ppm1, ce.rod_mask_flattened, water_temperature = water_temperature, binning_tolerance = bin_acc)
-        G = len(mgxs_list[0][1])
         fission_xs = np.array([cell_xs[4] if len(cell_xs) > 4 else np.zeros(G) for cell_xs in mgxs_list])
         mgxs_index_array = np.arange(N * N).reshape(ce.mat_id_array.shape)
 

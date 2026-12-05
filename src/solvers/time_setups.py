@@ -107,7 +107,7 @@ def update_xs_by_temperature(
     other entry uses its leading axis for cells and contains NaN for non-fuel
     cells. Decay rates and betas are intentionally excluded.
 
-    Secondary axis has energy from highst (0) to lowest (N-1). ie [0,0] is first cell, highest energy group
+    Secondary axis has energy from highest (0) to lowest (N-1). ie [0,0] is first cell, highest energy group
     """
     #TODO #7 implement decay rate and betas return during interpolation
     temperatures = np.asarray(temperatures_1D)
@@ -251,7 +251,8 @@ def build_Vinv_array(mgxs_list, G, mat_id_array, N, h_cell, beta):
     Vinv = sps.block_array(RHS_arrays, format='csr')
     return Vinv
 
-def C_prod(f_d, phi:np.ndarray, N:int, G:int): #C produced from fission, if used for equilibrium C can be called directly but will result in lambda being baked in
+def C_prod(f_d, phi:np.ndarray, N:int, E_edges:np.nd_array): #C produced from fission, if used for equilibrium C can be called directly but will result in lambda being baked in
+    G = len(E_edges) - 1
     phi_E = phi.reshape(N**2, G).sum(axis=0) #shapes it into spatial rows and energy colums then sums over the columns ([0,0]+[1,0]+...) (integrates over the energies)
     #FIXME Properly integrate over energy
     C = f_d@phi_E
