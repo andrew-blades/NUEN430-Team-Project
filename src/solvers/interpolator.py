@@ -240,4 +240,5 @@ if __name__ == "__main__":
     temperatures_1D = np.array([300, 312, 350, 530, 400])
     fuel_mask = np.array([True, True, True, True, True])
     updated_xs = interpolator.update_xs_by_temperature(temperatures_1D, 17000, fuel_mask, 300)
-    print(updated_xs)
+    #print(updated_xs)
+    print("done")
