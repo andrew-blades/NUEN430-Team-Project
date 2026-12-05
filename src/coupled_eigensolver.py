@@ -32,7 +32,7 @@ rod_mask_flattened = rod_mask.ravel(order='C')
 
 
 #Setting up to build temperature solver. Conductivities depend only on the materials, so the temperature matrix is built and factorized once.
-thermo_props = create_thermoprop_dense_matrices(mat_id_array, ["density", "specific_heat", "thermal_conductivity"], "src/materials/thermophysical.yaml")
+thermo_props = create_thermoprop_dense_matrices(mat_id_array, ["density", "specific_heat", "thermal_conductivity"], "materials/thermophysical.yaml")
 k_conductivity = thermo_props[2]
 k_x_faces, k_y_faces = harmonic_averager(k_conductivity)
 
@@ -86,6 +86,27 @@ TEMPERATURE_TOL = 1.0 # K, max change of any cell temperature between iterations
 K_TOL = 1e-5
 RELAXATION = 0.7 # 1.0 = no relaxation; lower values damp the temperature update
 
+def temp_solver(temperature_2D, phi, fission_xs):          
+    #occurs later in the picard loop, that is why the steps start at 3                              
+    # 3. Flux shape is known; the magnitude is set from the fuel-average heat generation.
+    #  The scaling is a scalar multiplier on phi so the shape is preserved.              
+    phi, heat_gen_map = normalize_fission_heat(                                          
+        phi, fission_xs, rod_mask, VOL_HEAT_RATE, energy_per_fission, h_cell             
+    )                                                                                    
+    # A 2D cross section gives power per unit axial length; h_cell is in cm.             
+    linear_power = np.sum(heat_gen_map) * h_cell**2                                      
+    # 4. Temperature solve                                                               
+    b_temperature = np.zeros(N_cells)                                                    
+    generation = heat_gen_map.ravel(order='C') * h_cell**2 # W/cm^3 -> W/cm              
+    b_temperature[rod_inner_k] = generation[rod_inner_k]                                 
+    b_temperature[fixed_k] = T_BOUNDARY                                                  
+    T_new = temperature_solver.solve(b_temperature).reshape(mat_id_array.shape)          
+    #5. Relax                                                                            
+    T_change = np.max(np.abs(T_new - temperature_2D))                                    
+    temperature_2D = temperature_2D + RELAXATION * (T_new - temperature_2D)
+                  
+    return temperature_2D, linear_power, T_change, heat_gen_map                          
+
 temperature_2D = np.full(mat_id_array.shape, T_BOUNDARY) #Starting guess, uniform temperature
 k_old = None
 for picard_iter in range(MAX_PICARD_ITERS):
@@ -116,25 +137,9 @@ for picard_iter in range(MAX_PICARD_ITERS):
 
     k, phi, iterations = perform_scaled_power_iteration(A, F, G, N, max_iters=1000, k_0=1.0, tol=1e-6)
     k_entries.append(k)
-
-    # 3. Flux shape is known; the magnitude is set from the fuel-average heat generation.
-    #  The scaling is a scalar multiplier on phi so the shape is preserved.
-    phi, heat_gen_map = normalize_fission_heat(
-        phi, fission_xs, rod_mask, VOL_HEAT_RATE, energy_per_fission, h_cell
-    )
-    # A 2D cross section gives power per unit axial length; h_cell is in cm.
-    linear_power = np.sum(heat_gen_map) * h_cell**2
-
-    # 4. Temperature solve
-    b_temperature = np.zeros(N_cells)
-    generation = heat_gen_map.ravel(order='C') * h_cell**2 # W/cm^3 -> W/cm
-    b_temperature[rod_inner_k] = generation[rod_inner_k]
-    b_temperature[fixed_k] = T_BOUNDARY
-    T_new = temperature_solver.solve(b_temperature).reshape(mat_id_array.shape)
-
-    # 5. Relax and check convergence
-    T_change = np.max(np.abs(T_new - temperature_2D))
-    temperature_2D = temperature_2D + RELAXATION * (T_new - temperature_2D)
+                          
+    # 6. check convergence
+    temperature_2D, linear_power, T_change, heat_gen_map = temp_solver(temperature_2D, phi, fission_xs)
     average_temperature.append(np.mean(temperature_2D[rod_mask]))
     k_change = np.inf if k_old is None else abs(k - k_old)
     k_old = k
