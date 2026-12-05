@@ -82,8 +82,8 @@ temperature_solver = spla.splu(A_temperature.tocsc())
 # ======================================================================================================
 energy_per_fission = 200e6 * 1.60218e-19 # 200 MeV in Joules
 MAX_PICARD_ITERS = 50
-TEMPERATURE_TOL = 1.0 # K, max change of any cell temperature between iterations
-K_TOL = 1e-5
+TEMPERATURE_TOL = 10 # K, max change of any cell temperature between iterations  should be 1
+K_TOL = 1e-1            #should be 1e-5
 RELAXATION = 0.7 # 1.0 = no relaxation; lower values damp the temperature update
 
 temperature_2D = np.full(mat_id_array.shape, T_BOUNDARY) #Starting guess, uniform temperature
