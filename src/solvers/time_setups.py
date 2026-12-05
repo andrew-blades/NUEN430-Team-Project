@@ -170,7 +170,7 @@ def update_xs_by_temperature(
 def build_delayed_fission(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:float):
     #copied from build_fission_groups with necessary modifications to make it spit out delayed precursors
     #TODO consider changing to use nu-delayed-fission from open-mc instead of the current approximation
-    """Builds the fission block F_gh = diag_P(beta * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
+    """Builds the fission block f_h = diag_P(beta * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
     Only the fuel is fissionable, so chi_g is a single scalar and water cells have nu*Sigma_f = 0.
     beta in current iteration should a be a float for only one delayed group. This means this function will be needed to be run for each delayed group seperately"""
     #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
@@ -199,21 +199,72 @@ def build_f_d_array(mgxs_list, G, mat_id_array, N, h_cell, beta):
         fraction of delayed neutrons in precursor group.
 
     Returns:
-    F : scipy.sparse.csr_matrix
-        Full fission matrix assembled from the fission blocks.
+    f : scipy.sparse.csr_matrix
+        delayed nu-fission matrix assembled from the fission blocks.
     """
     RHS_arrays = np.empty((G, G), dtype=object)
-    for g in range(G): #receiving group, maybe not needed here
+    for g in range(G): #receiving group, TODO maybe not needed here
         for h in range(G):
             RHS_arrays[g, h] = build_delayed_fission(N, mat_id_array, mgxs_list, g, h, h_cell, beta)
 
-    F = sps.block_array(RHS_arrays, format='csr')
-    return F
+    f = sps.block_array(RHS_arrays, format='csr')
+    return f
 
-def sparse_visualizer(sparse_array):
-    #TODO testing use only, remove from final version
-    import matplotlib.pyplot as plt
-    plt.figure(figsize=(6, 6))
-    plt.spy(sparse_array, markersize=2)
-    plt.title("Sparsity Pattern")
-    plt.show()
+
+def build_inverse_velocity(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:float):
+    #copied from build_fission_groups with necessary modifications to make it spit out vinv for fuel and water
+    """Builds the inverse velocity block vinvh = diag_P(vinv_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth."""
+    #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
+  
+    vinv_coeffs = np.array([material[-1][h] for material in mgxs]) #done with [-1] indexing because this way it doesn't require reshuffling the older builders
+    vinv = vinv_coeffs.ravel(order='C')
+    block = sps.diags(vinv*h_cell**2, 0, shape=(N*N, N*N), format='csr')
+
+    return block
+
+def build_Vinv_array(mgxs_list, G, mat_id_array, N, h_cell, beta):
+    """Builds the full fission matrix F for the multi-group diffusion problem.
+
+    Parameters:
+    N : int
+        Number of cells in one spatial dimension (assumes square grid).
+    mat_id_array : np.ndarray
+        Array indexing MGXS entries for each spatial cell.
+    mgxs_list : list
+        List of MGXS data for each cell.
+    G : int
+        Number of energy groups.
+    h_cell : float
+        Cell width.
+    beta: float
+        fraction of delayed neutrons in precursor group.
+
+    Returns:
+    Vinv : scipy.sparse.csr_matrix
+        Full fission matrix assembled from the fission blocks.
+    """
+    RHS_arrays = np.empty((G, G), dtype=object)
+    for g in range(G): #receiving group, TODO maybe not needed here
+        for h in range(G):
+            RHS_arrays[g, h] = build_inverse_velocity(N, mat_id_array, mgxs_list, g, h, h_cell, beta)
+
+    Vinv = sps.block_array(RHS_arrays, format='csr')
+    return Vinv
+
+def C_prod(f_d, phi:np.ndarray, N:int, G:int): #C produced from fission, if used for equilibrium C can be called directly but will result in lambda being baked in
+    phi_E = phi.reshape(N**2, G).sum(axis=0) #shapes it into spatial rows and energy colums then sums over the columns ([0,0]+[1,0]+...) (integrates over the energies)
+    #FIXME Properly integrate over energy
+    C = f_d@phi_E
+    return C
+
+
+def build_lam_chi_C(id_array:np.ndarray, mgxs:list, h_cell:float, C:np.ndarray, i_d:int, lam:float): 
+    """Builds the lamda*X*C block (lamda*X*C)_gh = diag_P(lambda*(chi_g * C),P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
+    Only accepts the information for ONE delayed precursor group"""
+    #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
+    chi_coeffs = np.array([material[7][i_d][:] if len(material) > 5 else 0.0 for material in mgxs])
+    chi = chi_coeffs[id_array].ravel(order='C')
+    chiC = (C@chi.T).ravel(order='C') #creates a N**2 x G matrix then ravels it to a single N**2 * G length vector
+    
+    return lam*chiC*h_cell**2
+
