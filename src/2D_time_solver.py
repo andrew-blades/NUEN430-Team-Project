@@ -8,6 +8,7 @@ import cupyx.scipy.sparse.linalg as cpla
 from solvers.diffusion_setups import *
 import coupled_eigensolver as ce
 from solvers.time_setups import *
+from solvers.heat_generation import solve_temperature_backward_euler
 
 from materials.mgxs_data.mgxs_reader import *
 #%%
@@ -114,7 +115,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
 
             C_new = (C0 + (dt * DNP_prod)) / (1 + (LAMBDAS[:, None] * dt)) #LAMBDAS[:, None] is the AI recommended way to avoid having shape mismatches
 
-            T_2D_new = temp_solver(phi_new, fission_xs, ce.rod_mask, mat_id_array, N, ce.h_cell) #TODO update to temperature uses the new flux but the old fission_xs, feels wrong but couldn't be any other way, I think?
+            T_2D_new = solve_temperature_backward_euler(phi_new, fission_xs, ce.rod_mask, mat_id_array, temperature_2D_0, dt, ce.h_cell,)
             
 
             T_change = np.max(np.abs(T_2D_new - T_2D_old))
