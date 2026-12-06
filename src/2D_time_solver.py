@@ -54,9 +54,9 @@ def backward_RHS(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.ndar
         # plan is to have it use chi_d and C to build the 2D version and then ravel it out to a vector
         lXC = [build_lam_chi_C_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, C[i_d], i_d, lam) for i_d, lam in enumerate(LAMBDAS)]
 
-        lXC_sum = np.zeros_like(C[0], dtype = 'float64')
-        for i in range(len(C)): #this loop can be replaced with lXC_sum lXC[0] + lXC[1] + lXC[2] + ....since the 
-            lXC_sum += lXC[i]
+        lXC_sum = np.zeros_like(lXC[0], dtype='float64')
+        for delayed_source in lXC:
+            lXC_sum += delayed_source
 
         #Vinv is now here since there is no reason to keep it seperate as that would require more mgxs calls
         Vinv = build_Vinv_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell)
@@ -150,5 +150,5 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
 
 #%%
 if __name__ == "__main__":
-    time_loop(ppm1=17000, duration=60, dt=1)
+    time_loop(ppm1=17000, duration=0.01, dt=0.001)
 # %%
