@@ -15,15 +15,17 @@ LAMBDAS = np.array([0.0124,0.0305,0.111,0.301,1.14,3.01]) #1->6 precursor groups
 BETAS = np.array([0.00021,0.00140,0.00126,0.00252,0.00074,0.00027]) #1->6 precursor groups
 P = 1 - np.sum(BETAS)
 bin_acc = 0.4 #Testing in coupled_eigensolver shows this gives the best balance between lookup speed and convergence speed
-E_edges = mgxs_cont(300, 17500, give_energies=True)[1]
-
+E_edges = mgxs_cont(300, 17500, give_energies=True)[-1]
+E_centers = 0.5 * (E_edges[:-1] + E_edges[1:])
 #%%
 def build_lam_chi_C_array(mgxs_list, G, mgxs_index_array, N, h_cell, C_g, p_num, lam):
     # assert np.shape(lam) == np.shape(np.array([0, 6]))
     chi_d_cell = np.empty(len(mgxs_list))
     for i, cell in enumerate(mgxs_list):
-        chi_d_cell[i] = cell[7][p_num]
-
+        if len(cell) > 7:
+            chi_d_cell[i] = cell[7][p_num] #only fuel has DNPs FIXME currently tires to fit all energy groups into a single spot
+        else:
+            chi_d_cell[i] = 0.0
     # total neutron contribution from each cell (before splitting into energy groups) for a given precursor group
     total_neutron_contribution = C_g * lam # lam should be float, so this is element-wise multiplication with C_g
     # multiply by chi_d for each cell to get the contribution in each energy group
@@ -88,7 +90,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
     phi0 = corrected_initial_phi()
 
     f_d0 = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
-    C0 = np.stack([C_prod(f_d, phi0, N, G)/lam for f_d, lam in zip(f_d0, LAMBDAS)]) #lambda not built in because it was divided out, needs to be readded later  
+    C0 = np.stack([C_prod(f_d, phi0, N, E_centers)/lam for f_d, lam in zip(f_d0, LAMBDAS)]) #lambda not built in because it was divided out, needs to be readded later  
     #inverse-velocities are stored with fuel currently in position 9, water assumed to reuse the fuel values can be changed if this proves too difficult
     
     for t in range(int(duration/dt)): #subscripts 0 & 1 = time 
@@ -109,7 +111,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
 
             f_d_new = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
 
-            DNP_prod = np.stack([C_prod(f_d, phi_new, N, G) for f_d in f_d_new])
+            DNP_prod = np.stack([C_prod(f_d, phi_new, N, E_centers) for f_d in f_d_new])
 
             C_new = (C0 + (dt * DNP_prod)) / (1 + (LAMBDAS[:, None] * dt)) #LAMBDAS[:, None] is the AI recommended way to avoid having shape mismatches
 
@@ -137,7 +139,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
         C1 = np.copy(C_new)
         temperature_2D_1 = np.copy(T_2D_new) #included in case we want it later
 
-        k_eff = np.linalg.norm(np.trapezoid(phi1.reshape(N**2, G),E_edges[1:],axis=0)/np.trapezoid(phi0.reshape(N**2, G),E_edges[1:],axis=0)) #dividing flux spectra integrals to get k_eff TODO determine energy edge selection
+        k_eff = np.linalg.norm(np.trapezoid(phi1.reshape(N**2, G),E_centers,axis=1)/np.trapezoid(phi0.reshape(N**2, G),E_centers,axis=1)) #dividing flux spectra integrals to get k_eff TODO determine energy edge selection
         
         phi0 = np.copy(phi1)
         C0 = np.copy(C1)
@@ -147,4 +149,5 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
 
 #%%
 if __name__ == "__main__":
-    time_loop(ppm1=ce.BORON_PPM, duration=1, dt=1)
+    time_loop(ppm1=ce.BORON_PPM, duration=60, dt=1)
+# %%

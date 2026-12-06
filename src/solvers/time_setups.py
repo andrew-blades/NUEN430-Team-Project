@@ -2,7 +2,7 @@ import numpy as np
 import scipy.sparse as sps
 import scipy.sparse.linalg as spla
 from materials.mgxs_data.mgxs_reader import *
-from solver_setups import create_column_major_cell_indices, harmonic_averager, harmonic_averages_to_sparse_entries
+from solvers.solver_setups import create_column_major_cell_indices, harmonic_averager, harmonic_averages_to_sparse_entries
 from meshing.property_application import create_thermoprop_dense_matrices
 
 #TODO add function to build Vinv the diag(inverse-velocity)
@@ -213,7 +213,7 @@ def build_f_d_array(mgxs_list, G, mat_id_array, N, h_cell, beta):
     return f
 
 
-def build_inverse_velocity(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:float):
+def build_inverse_velocity(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float):
     #copied from build_fission_groups with necessary modifications to make it spit out vinv for fuel and water
     """Builds the inverse velocity block vinvh = diag_P(vinv_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth."""
     #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
@@ -224,7 +224,7 @@ def build_inverse_velocity(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, 
 
     return block
 
-def build_Vinv_array(mgxs_list, G, mat_id_array, N, h_cell, beta):
+def build_Vinv_array(mgxs_list, G, mat_id_array, N, h_cell):
     """Builds the full fission matrix F for the multi-group diffusion problem.
 
     Parameters:
@@ -248,15 +248,15 @@ def build_Vinv_array(mgxs_list, G, mat_id_array, N, h_cell, beta):
     RHS_arrays = np.empty((G, G), dtype=object)
     for g in range(G): #receiving group, TODO maybe not needed here
         for h in range(G):
-            RHS_arrays[g, h] = build_inverse_velocity(N, mat_id_array, mgxs_list, g, h, h_cell, beta)
+            RHS_arrays[g, h] = build_inverse_velocity(N, mat_id_array, mgxs_list, g, h, h_cell)
 
     Vinv = sps.block_array(RHS_arrays, format='csr')
     return Vinv
 
-def C_prod(f_d, phi:np.ndarray, N:int, E_edges:np.ndarray): #C produced from fission, if used for equilibrium C can be called directly but will result in lambda being baked in
-    G = len(E_edges) - 1
-    phi_E = np.trapezoid(phi.reshape(N**2, G),E_edges[1:],axis=0) #shapes it into spatial rows and energy colums then sums over the columns ([0,0]+[1,0]+...) (integrates over the energies) 
-    C = f_d@phi_E
+def C_prod(f_d, phi:np.ndarray, N:int, E_centers:np.ndarray): #C produced from fission, if used for equilibrium C can be called directly but will result in lambda being baked in
+    G = len(E_centers)
+    C = f_d@phi
+    C_E = np.trapezoid(C.reshape(N**2, G),E_centers,axis=1) #shapes it into spatial rows and energy colums then sums over the columns ([0,0]+[1,0]+...) (integrates over the energies) 
     return C
 
 
