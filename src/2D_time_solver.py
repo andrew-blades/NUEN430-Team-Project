@@ -19,21 +19,20 @@ E_edges = mgxs_cont(300, 17500, give_energies=True)[-1]
 E_centers = 0.5 * (E_edges[:-1] + E_edges[1:])
 #%%
 def build_lam_chi_C_array(mgxs_list, G, mgxs_index_array, N, h_cell, C_g, p_num, lam):
-    # assert np.shape(lam) == np.shape(np.array([0, 6]))
-    chi_d_cell = np.empty(len(mgxs_list))
+    chi_d_cell = np.zeros((G, N * N))
+
     for i, cell in enumerate(mgxs_list):
         if len(cell) > 7:
-            chi_d_cell[i] = cell[7][p_num] #only fuel has DNPs FIXME currently tires to fit all energy groups into a single spot
-        else:
-            chi_d_cell[i] = 0.0
-    # total neutron contribution from each cell (before splitting into energy groups) for a given precursor group
-    total_neutron_contribution = C_g * lam # lam should be float, so this is element-wise multiplication with C_g
-    # multiply by chi_d for each cell to get the contribution in each energy group
-    energy_group_contributions = total_neutron_contribution[:, None] * chi_d_cell
+            chi_d_cell[:, i] = np.asarray(cell[7][p_num])
 
+    C_g = np.asarray(C_g)
+    if C_g.size == G * N * N:
+        C_g = C_g.reshape(G, N * N)[0]
+    elif C_g.size != N * N:
+        raise ValueError(f"Unexpected precursor concentration shape: {C_g.shape}")
 
-    
-    return energy_group_contributions.T.ravel(order="C") #To match (G, N^2 format)
+    energy_group_contributions = chi_d_cell * (lam * C_g)[None, :]
+    return energy_group_contributions.ravel(order="C")
 
 #backwards euler rewrite
 def xs_operator(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, dt:float, k:float = 1): #TODO should k always be called just the same initial k or only on the very first state?
@@ -115,7 +114,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
 
             C_new = (C0 + (dt * DNP_prod)) / (1 + (LAMBDAS[:, None] * dt)) #LAMBDAS[:, None] is the AI recommended way to avoid having shape mismatches
 
-            T_2D_new = temp_solver(phi_new, fission_xs, ce.rod_mask, mat_id_array, N, ce.h_cell)[0] #TODO update to temperature uses the new flux but the old fission_xs, feels wrong but couldn't be any other way, I think?
+            T_2D_new = temp_solver(phi_new, fission_xs, ce.rod_mask, mat_id_array, N, ce.h_cell) #TODO update to temperature uses the new flux but the old fission_xs, feels wrong but couldn't be any other way, I think?
             
 
             T_change = np.max(np.abs(T_2D_new - T_2D_old))
