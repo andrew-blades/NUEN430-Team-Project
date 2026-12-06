@@ -93,6 +93,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
     C0 = np.stack([(f_d@phi0)/lam for f_d, lam in zip(f_d0, LAMBDAS)]) #lambda not built in because it was divided out, needs to be readded later  
     #inverse-velocities are stored with fuel currently in position 9, water assumed to reuse the fuel values can be changed if this proves too difficult
     
+    max_temps = [np.max(temperature_2D_0)]
     for t in range(int(duration/dt)): #subscripts 0 & 1 = time 
         print(f't={t*dt}')
         C_old = np.copy(C0)
@@ -135,7 +136,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
             T_2D_old = np.copy(T_2D_new)
 
 
-
+        max_temps.append(np.max(T_2D_new))
         phi1 = np.copy(phi_new)
         C1 = np.copy(C_new)
         temperature_2D_1 = np.copy(T_2D_new) #included in case we want it later
@@ -146,9 +147,15 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
         C0 = np.copy(C1)
         temperature_2D_0 = np.copy(temperature_2D_1)
 
-    return FloatingPointError #not sure what to return right now
+    return max_temps #not sure what to return right now
 
 #%%
 if __name__ == "__main__":
-    time_loop(ppm1=17000, duration=0.01, dt=0.001)
+    max_temps = time_loop(ppm1=17800, duration=0.01, dt=0.001)
+    #plotting
+    import matplotlib.pyplot as plt
+    plt.plot(max_temps-max_temps[0])
+    plt.xlabel('Time step')
+    plt.ylabel('Max temperature')
+    plt.show()
 # %%
