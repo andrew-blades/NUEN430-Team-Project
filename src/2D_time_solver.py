@@ -15,9 +15,8 @@ from materials.mgxs_data.mgxs_reader import *
 LAMBDAS = np.array([0.0124,0.0305,0.111,0.301,1.14,3.01]) #1->6 precursor groups
 BETAS = np.array([0.00021,0.00140,0.00126,0.00252,0.00074,0.00027]) #1->6 precursor groups
 P = 1 - np.sum(BETAS)
+ENERGY_PER_FISSION = 200e6 * 1.60218e-19
 bin_acc = 0.4 #Testing in coupled_eigensolver shows this gives the best balance between lookup speed and convergence speed
-E_edges = mgxs_cont(300, 17500, give_energies=True)[-1]
-E_centers = 0.5 * (E_edges[:-1] + E_edges[1:])
 #%%
 def build_lam_chi_C_array(mgxs_list, G, mgxs_index_array, N, h_cell, C_g, p_num, lam):
     chi_d_cell = np.zeros((G, N * N))
@@ -27,16 +26,14 @@ def build_lam_chi_C_array(mgxs_list, G, mgxs_index_array, N, h_cell, C_g, p_num,
             chi_d_cell[:, i] = np.asarray(cell[7][p_num])
 
     C_g = np.asarray(C_g)
-    if C_g.size == G * N * N:
-        C_g = C_g.reshape(G, N * N)[0]
-    elif C_g.size != N * N:
+    if C_g.size != N * N:
         raise ValueError(f"Unexpected precursor concentration shape: {C_g.shape}")
 
     energy_group_contributions = chi_d_cell * (lam * C_g)[None, :]
     return energy_group_contributions.ravel(order="C")
 
 #backwards euler rewrite
-def xs_operator(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, dt:float, k:float = 1): #TODO should k always be called just the same initial k or only on the very first state?
+def xs_operator(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, dt:float, k:float):
         #all xs should be the new xs
 
         F = build_F_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, prompt_factor=P)/k #divide by k to get the initial state corrected since it will likely never be k=1 exactly (proper way is to divide the nu by k but that is integrated with fission) using total fission as prompt fission
@@ -47,6 +44,69 @@ def xs_operator(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, dt:float, k:
 
         M = (Vinv/dt) - (F-A)
         return M
+
+
+def solve_kinetic_eigenstate(
+    A,
+    prompt_fission,
+    delayed_fission,
+    mgxs_list,
+    mgxs_index_array,
+    N,
+    initial_phi,
+    max_iters=1000,
+    tol=1e-7,
+):
+    phi = np.asarray(initial_phi, dtype=float).copy()
+    phi /= np.linalg.norm(phi)
+    k = 1.0
+
+    for iteration in range(max_iters):
+        delayed_source = np.zeros_like(phi)
+        for precursor, f_d in enumerate(delayed_fission):
+            delayed_source += build_lam_chi_C_array(
+                mgxs_list,
+                ce.G,
+                mgxs_index_array,
+                N,
+                ce.h_cell,
+                f_d @ phi,
+                precursor,
+                1.0,
+            )
+
+        phi_new = spla.spsolve(A, prompt_fission @ phi + delayed_source)
+        k_new = np.linalg.norm(phi_new)
+        phi_new /= k_new
+        flux_change = np.linalg.norm(phi_new - phi)
+        k_change = abs(k_new - k)
+        phi = phi_new
+        k = k_new
+        if flux_change <= tol and k_change <= tol:
+            return k, phi
+
+    raise RuntimeError(
+        f"Kinetic eigenstate did not converge in {max_iters} iterations"
+    )
+
+
+def total_reactor_power(phi, fission_xs, fuel_mask, h_cell):
+    fission_xs = np.asarray(fission_xs, dtype=float)
+    flux_by_cell = np.asarray(phi, dtype=float).reshape(
+        fission_xs.shape[1],
+        fission_xs.shape[0],
+    ).T
+    heat_density = ENERGY_PER_FISSION * np.sum(
+        fission_xs * flux_by_cell,
+        axis=1,
+    )
+    heat_density = np.where(
+        np.asarray(fuel_mask, dtype=bool).ravel(order='C'),
+        heat_density,
+        0.0,
+    )
+    return float(np.sum(heat_density) * h_cell**2)
+
 
 def backward_RHS(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.ndarray, C:np.ndarray, dt:float):
         #phi should be phi0 (old time, no picard) and C should be C_old (old picard but new time)
@@ -67,6 +127,14 @@ def backward_RHS(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.ndar
 
 def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water_temperature=300, MAX_PICARD_ITERS = 7, PHI_TOL = 1e-3, C_TOL = 1e-3, T_TOL = 1):
     """duration and dt (timestep) are both in seconds, duration must be an integer multiple of dt"""
+    if dt <= 0:
+        raise ValueError("dt must be positive")
+    if duration < 0:
+        raise ValueError("duration cannot be negative")
+    num_steps = int(round(duration / dt))
+    if not np.isclose(num_steps * dt, duration):
+        raise ValueError("duration must be an integer multiple of dt")
+
     N = ce.N
     #when saving temperatures use T_map = sps.csr_array(T-300.0) #done so that water, which is all the same temperature, is not stored saving significant space
     ppm0=ce.BORON_PPM
@@ -82,38 +150,97 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
     )
     G = len(mgxs_list[0][1])
     mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
+    initial_fission_xs = np.array([
+        cell_xs[4] if len(cell_xs) > 4 else np.zeros(G)
+        for cell_xs in mgxs_list
+    ])
 
-    def corrected_initial_phi(): #function so these two matrices clear from memory immediately
-        F = build_F_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, prompt_factor=P)/ce.k
-        A = sps.block_array(build_LHS_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell))
-        return spla.spsolve(A,F@ce.phi)
-    phi0 = corrected_initial_phi()
-
+    A = sps.block_array(
+        build_LHS_array(
+            mgxs_list,
+            ce.G,
+            mgxs_index_array,
+            N,
+            ce.h_cell,
+        )
+    )
+    prompt_fission = build_F_array(
+        mgxs_list,
+        ce.G,
+        mgxs_index_array,
+        N,
+        ce.h_cell,
+        prompt_factor=P,
+    )
     f_d0 = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
-    C0 = np.stack([(f_d@phi0)/lam for f_d, lam in zip(f_d0, LAMBDAS)]) #lambda not built in because it was divided out, needs to be readded later  
+    k0, phi0 = solve_kinetic_eigenstate(
+        A,
+        prompt_fission,
+        f_d0,
+        mgxs_list,
+        mgxs_index_array,
+        N,
+        ce.phi,
+    )
+    initial_power = total_reactor_power(
+        ce.phi,
+        initial_fission_xs,
+        ce.rod_mask,
+        ce.h_cell,
+    )
+    phi0 *= initial_power / total_reactor_power(
+        phi0,
+        initial_fission_xs,
+        ce.rod_mask,
+        ce.h_cell,
+    )
+    C0 = np.stack([
+        (f_d @ phi0) / (k0 * lam)
+        for f_d, lam in zip(f_d0, LAMBDAS)
+    ])
     #inverse-velocities are stored with fuel currently in position 9, water assumed to reuse the fuel values can be changed if this proves too difficult
     
-    max_temps = [np.max(temperature_2D_0)]
-    for t in range(int(duration/dt)): #subscripts 0 & 1 = time 
+    power_history = np.array([
+        total_reactor_power(
+            phi0,
+            initial_fission_xs,
+            ce.rod_mask,
+            ce.h_cell,
+        )
+    ])
+    for t in range(num_steps): #subscripts 0 & 1 = time
         print(f't={t*dt}')
         C_old = np.copy(C0)
         phi_old = np.copy(phi0)
         T_2D_old = np.copy(temperature_2D_0)
 
+        picard_converged = False
         for picard_iter in range(MAX_PICARD_ITERS): #subscripts old & new = picard
             temperature_1D = T_2D_old.ravel(order='C')
             mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(temperature_1D, ppm1, ce.rod_mask_flattened, water_temperature = water_temperature, binning_tolerance = bin_acc)
             fission_xs = np.array([cell_xs[4] if len(cell_xs) > 4 else np.zeros(G) for cell_xs in mgxs_list])
             mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
             
-            M = xs_operator(N=N ,mgxs_list = mgxs_list, mgxs_index_array=mgxs_index_array, dt = dt) #does not depend on C so it can be updated outside the picard if temeprature stays out of the picard
+            M = xs_operator(N=N, mgxs_list=mgxs_list, mgxs_index_array=mgxs_index_array, dt=dt, k=k0)
             RHS = backward_RHS(N=N, mgxs_list = mgxs_list, mgxs_index_array=mgxs_index_array, phi=phi0, C=C_old, dt=dt)
 
             phi_new = spla.spsolve(M,RHS)
+            if not np.all(np.isfinite(phi_new)):
+                raise FloatingPointError(
+                    f"Non-finite flux produced at dt={dt}; reduce the timestep"
+                )
+            phi_scale = max(np.max(np.abs(phi_new)), np.finfo(float).tiny)
+            if np.min(phi_new) < -1e-10 * phi_scale:
+                raise FloatingPointError(
+                    f"Flux lost positivity at dt={dt}; reduce the timestep"
+                )
 
             f_d_new = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
 
-            DNP_prod = np.stack([f_d@phi_new for f_d in f_d_new])
+            DNP_prod = np.stack([
+                (f_d @ phi_new) / k0
+                for f_d in f_d_new
+            ])
 
             C_new = (C0 + (dt * DNP_prod)) / (1 + (LAMBDAS[:, None] * dt)) #LAMBDAS[:, None] is the AI recommended way to avoid having shape mismatches
 
@@ -121,11 +248,19 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
             
 
             T_change = np.max(np.abs(T_2D_new - T_2D_old))
-            phi_change = np.linalg.norm(phi_old - phi_new)
-            total_C_change = np.max(np.linalg.norm(C_old-C_new, axis=1)) #based on which DNP group sees the greatest change
+            phi_change = (
+                np.linalg.norm(phi_old - phi_new)
+                / max(np.linalg.norm(phi_new), np.finfo(float).tiny)
+            )
+            precursor_norms = np.linalg.norm(C_new, axis=1)
+            total_C_change = np.max(
+                np.linalg.norm(C_old-C_new, axis=1)
+                / np.maximum(precursor_norms, np.finfo(float).tiny)
+            )
 
             
             if phi_change <= PHI_TOL and total_C_change <= C_TOL and T_change <= T_TOL:
+                picard_converged = True
                 break
             elif picard_iter == (MAX_PICARD_ITERS -1):
                 print(f'Picard on time {t*dt} did not converge in {MAX_PICARD_ITERS} iterations\nFinal phi change = {phi_change}\nFinal C change = {total_C_change}\nFinal T change = {T_change}')
@@ -135,27 +270,39 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
             C_old = np.copy(C_new)
             T_2D_old = np.copy(T_2D_new)
 
+        if not picard_converged:
+            raise RuntimeError(
+                f"Picard iteration did not converge at time {t*dt}"
+            )
 
-        max_temps.append(np.max(T_2D_new))
+        power_history = np.append(
+            power_history,
+            total_reactor_power(
+                phi_new,
+                fission_xs,
+                ce.rod_mask,
+                ce.h_cell,
+            ),
+        )
         phi1 = np.copy(phi_new)
         C1 = np.copy(C_new)
         temperature_2D_1 = np.copy(T_2D_new) #included in case we want it later
-
-        k_eff = np.linalg.norm(np.trapezoid(phi1.reshape(N**2, G),E_centers,axis=1)/np.trapezoid(phi0.reshape(N**2, G),E_centers,axis=1)) #dividing flux spectra integrals to get k_eff TODO determine energy edge selection
         
         phi0 = np.copy(phi1)
         C0 = np.copy(C1)
         temperature_2D_0 = np.copy(temperature_2D_1)
 
-    return max_temps #not sure what to return right now
+    return power_history
 
 #%%
 if __name__ == "__main__":
-    max_temps = time_loop(ppm1=17800, duration=0.01, dt=0.001)
+    dt = 1e-5
+    power_history = time_loop(ppm1=10_000, duration=1e-4, dt=dt)
     #plotting
     import matplotlib.pyplot as plt
-    plt.plot(max_temps-max_temps[0])
-    plt.xlabel('Time step')
-    plt.ylabel('Max temperature')
+    time_history = np.arange(power_history.size) * dt
+    plt.plot(time_history, power_history)
+    plt.xlabel('Time (s)')
+    plt.ylabel('Total modeled linear power (W/cm)')
     plt.show()
 # %%
