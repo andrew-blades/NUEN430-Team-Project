@@ -6,9 +6,8 @@ import cupy as cp
 import cupyx.scipy.sparse as cps
 import cupyx.scipy.sparse.linalg as cpla
 from solvers.diffusion_setups import *
-import coupled_eigensolver as ce #currently runs entire file will need to functionalize ce file to stop this
+import coupled_eigensolver as ce
 from solvers.time_setups import *
-from solvers.heat_generation import get_isotherm
 
 from materials.mgxs_data.mgxs_reader import *
 #%%
@@ -34,100 +33,6 @@ def build_lam_chi_C_array(mgxs_list, G, mgxs_index_array, N, h_cell, C_g, p_num,
     
     return energy_group_contributions.T.ravel(order="C") #To match (G, N^2 format)
 
-#%%
-
-def time_elements_forward(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.ndarray, C:list, k:float = 1): #k should only be used on the initial call to divide that first F by k
-        F = build_F_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, prompt_factor=P)/k #divide by k to get the initial state corrected since it will likely never be k=1 exactly (proper way is to divide the nu by k but that is integrated with fission) using total fission as prompt fission
-
-        A = sps.block_array(build_LHS_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell)) #same idea as constructing from coupled_eigensolver but again accounting for differing temperatures
-
-        #function to build the lamda x chi_d x C array which should have shape == phi.shape, C0 is a list with 6 elements (1 for each delayed group) and each element has shape phi.shape/N_g, 
-        # plan is to have it use chi_d and C to build the 2D version and then ravel it out to a vector
-        lXC = [build_lam_chi_C_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, Ci, precursor_group_num, lam) for precursor_group_num, (Ci, lam) in enumerate(zip(C, LAMBDAS))]
-
-        lXC_sum = np.zeros_like(C[0], dtype = 'float64')
-        for i in range(len(C)): #this loop can be replaced with lXC_sum lXC[0] + lXC[1] + lXC[2] + ....since the 
-            lXC_sum += lXC[i]
-
-        #since this will be built using phi_last and C_last this will act like a source aka the RHS of the entire equation
-        pseudo_source = (F-A)@phi + lXC_sum
-
-        #Vinv is now here since there is no reason to keep it seperate as that would require more mgxs calls
-        Vinv = build_Vinv_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell)
-        return pseudo_source, Vinv
-
-def time_loop_forward(ppm1, duration = 300, dt = 1, mat_id_array = ce.mat_id_array, water_temperature=300):
-    """duration and dt (timestep) are both in seconds, duration must be an integer multiple of dt"""
-    N = ce.N
-    #when saving temperatures use T_map = sps.csr_array(T-300.0) #done so that water, which is all the same temperature, is not stored saving significant space
-    ppm0=ce.BORON_PPM
-    phi0 = ce.phi
-    temperature_2D = ce.temperature_2D
-
-
-    
-    temperature_1D = temperature_2D.ravel(order='C')
-    mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(
-        temperature_1D,
-        ppm0,
-        ce.rod_mask_flattened,
-        water_temperature = water_temperature,
-        binning_tolerance = bin_acc 
-    )
-    G = len(mgxs_list[0][1])
-    fission_xs = np.array([
-        cell_xs[4] if len(cell_xs) > 4 else np.zeros(G)
-        for cell_xs in mgxs_list
-    ])
-    mgxs_index_array = np.arange(N * N).reshape(ce.mat_id_array.shape)
-
-
-
-    f_d0 = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
-
-    C0 = [C_prod(f_d, phi0, N, G)/lam for f_d, lam in zip(f_d0, LAMBDAS)] #lambda not built in because it was divided out, needs to be readded later
-    RHS0, Vinv0 = time_elements_forward(N=N ,mgxs_list = mgxs_list, mgxs_index_array=mgxs_index_array, phi=phi0, C=C0, k=ce.k)   
-    #inverse-velocities are stored with fuel currently in position 9, water assumed to reuse the fuel values can be changed if this proves too difficult
-    
-    #update xs for new ppm                  
-    mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(temperature_1D, ppm1, ce.rod_mask_flattened, water_temperature = water_temperature, binning_tolerance = bin_acc)                                                                 
-    mgxs_index_array = np.arange(N * N).reshape(ce.mat_id_array.shape)
-
-    for t in range(int(duration/dt)):
-        dphi:sps.csr_array = spla.solve(Vinv0, RHS0) * dt #A*deltat maybe? 
-
-
-        #TODO updated here; alternatively can have this as [1] just change arguments in later functions. This is more confusing but I think it should work like this because there is no need (by the solver) to keep the new and old values seperate
-        #just need to be careful about the order
-        phi1 = (phi0 + dphi).toarray() #dphi should have the same shape as phi so there should be no problems here
-
-        temperature_2D = temp_solver(phi1, fission_xs, ce.rod_mask, ce.mat_id_array, N, ce.h_cell)[0] #TODO update to temperature uses the new flux but the old fission_xs, feels wrong but couldn't be any other way, I think?
-        temperature_1D = temperature_2D.ravel(order='C')
-
-        mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(temperature_1D, ppm1, ce.rod_mask_flattened, water_temperature = water_temperature, binning_tolerance = bin_acc)
-        fission_xs = np.array([cell_xs[4] if len(cell_xs) > 4 else np.zeros(G) for cell_xs in mgxs_list])
-        mgxs_index_array = np.arange(N * N).reshape(ce.mat_id_array.shape)
-
-
-        f_d0 = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
-
-        dC = [(C_prod(f_d, phi1, N, G) - lam*C)*dt for f_d, C, lam in zip(f_d0, C0, LAMBDAS)] #FIXME should this be phi be ahead? if using phi0 then this just becomes 0. Currently thinking that it (and f_d) should because it is the new flux producing precursors.
-        C0 = [Ci + dCi for Ci,dCi in zip(C0,dC)]
-
-        #update values / make new values old
-        RHS0, Vinv0 = time_elements_forward(N=N, mgxs_list = mgxs_list, mgxs_index_array=mgxs_index_array, phi=phi1, C=C0)   
-
-        k_eff = np.trapezoid(phi1.reshape(N**2, G),E_edges[1:],axis=0)/np.trapezoid(phi0.reshape(N**2, G),E_edges[1:],axis=0) #dividing flux spectra integrals to get k_eff TODO determine energy edge selection
-
-        phi0 = np.copy(phi1)
-
-    return FloatingPointError #not sure what to return right now
- 
-
-# if __name__ == "__main__":
-#     time_loop(ppm1=ce.BORON_PPM, duration=1, dt=1)
-
-# %%
 #backwards euler rewrite
 def xs_operator(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, dt:float, k:float = 1): #TODO should k always be called just the same initial k or only on the very first state?
         #all xs should be the new xs
@@ -141,7 +46,7 @@ def xs_operator(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, dt:float, k:
         M = (Vinv/dt) - (F-A)
         return M
 
-def backward_RHS(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.ndarray, C:list, dt:float):
+def backward_RHS(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.ndarray, C:np.ndarray, dt:float):
         #phi should be phi0 (old time, no picard) and C should be C_old (old picard but new time)
         #function to build the lamda x chi_d x C array which should have shape == phi.shape, C is a list with 6 elements (1 for each delayed group) and each element has shape phi.shape/N_g, 
         # plan is to have it use chi_d and C to build the 2D version and then ravel it out to a vector
@@ -158,17 +63,14 @@ def backward_RHS(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, phi:np.ndar
         RHS = (Vinv/dt)@phi + lXC_sum #no unknowns
         return RHS
 
-def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water_temperature=300, MAX_PICARD_ITERS = 7, PHI_TOL = 1e-3, C_TOL = 1e-3):
+def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water_temperature=300, MAX_PICARD_ITERS = 7, PHI_TOL = 1e-3, C_TOL = 1e-3, T_TOL = 1):
     """duration and dt (timestep) are both in seconds, duration must be an integer multiple of dt"""
     N = ce.N
     #when saving temperatures use T_map = sps.csr_array(T-300.0) #done so that water, which is all the same temperature, is not stored saving significant space
     ppm0=ce.BORON_PPM
-    phi0 = ce.phi
-    temperature_2D = ce.temperature_2D
-
-
     
-    temperature_1D = temperature_2D.ravel(order='C')
+    temperature_2D_0 = ce.temperature_2D
+    temperature_1D = temperature_2D_0.ravel(order='C')
     mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(
         temperature_1D,
         ppm0,
@@ -177,30 +79,32 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
         binning_tolerance = bin_acc 
     )
     G = len(mgxs_list[0][1])
-    fission_xs = np.array([
-        cell_xs[4] if len(cell_xs) > 4 else np.zeros(G)
-        for cell_xs in mgxs_list
-    ])
     mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
 
+    def corrected_initial_phi(): #function so these two matrices clear from memory immediately
+        F = build_F_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, prompt_factor=P)/ce.k
+        A = sps.block_array(build_LHS_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell))
+        return spla.spsolve(A,F@ce.phi)
+    phi0 = corrected_initial_phi()
 
     f_d0 = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
-
     C0 = np.stack([C_prod(f_d, phi0, N, G)/lam for f_d, lam in zip(f_d0, LAMBDAS)]) #lambda not built in because it was divided out, needs to be readded later  
     #inverse-velocities are stored with fuel currently in position 9, water assumed to reuse the fuel values can be changed if this proves too difficult
     
-    #update xs for new ppm                  
-    mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(temperature_1D, ppm1, ce.rod_mask_flattened, water_temperature = water_temperature, binning_tolerance = bin_acc)                                                                 
-    mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
-
-    M = xs_operator(N=N ,mgxs_list = mgxs_list, mgxs_index_array=mgxs_index_array, dt = dt, k=ce.k)
-
-    for t in range(int(duration/dt)): #0,1 = time 
+    for t in range(int(duration/dt)): #subscripts 0 & 1 = time 
         C_old = np.copy(C0)
         phi_old = np.copy(phi0)
+        T_2D_old = np.copy(temperature_2D_0)
 
-        for picard_iter in range(MAX_PICARD_ITERS): #old,new = picard
+        for picard_iter in range(MAX_PICARD_ITERS): #subscripts old & new = picard
+            temperature_1D = T_2D_old.ravel(order='C')
+            mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(temperature_1D, ppm1, ce.rod_mask_flattened, water_temperature = water_temperature, binning_tolerance = bin_acc)
+            fission_xs = np.array([cell_xs[4] if len(cell_xs) > 4 else np.zeros(G) for cell_xs in mgxs_list])
+            mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
+            
+            M = xs_operator(N=N ,mgxs_list = mgxs_list, mgxs_index_array=mgxs_index_array, dt = dt) #does not depend on C so it can be updated outside the picard if temeprature stays out of the picard
             RHS = backward_RHS(N=N, mgxs_list = mgxs_list, mgxs_index_array=mgxs_index_array, phi=phi0, C=C_old, dt=dt)
+
             phi_new = spla.spsolve(M,RHS)
 
             f_d_new = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
@@ -208,34 +112,39 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
             DNP_prod = np.stack([C_prod(f_d, phi_new, N, G) for f_d in f_d_new])
 
             C_new = (C0 + (dt * DNP_prod)) / (1 + (LAMBDAS[:, None] * dt)) #LAMBDAS[:, None] is the AI recommended way to avoid having shape mismatches
-                        
+
+            T_2D_new = temp_solver(phi_new, fission_xs, ce.rod_mask, mat_id_array, N, ce.h_cell)[0] #TODO update to temperature uses the new flux but the old fission_xs, feels wrong but couldn't be any other way, I think?
+            
+
+            T_change = np.max(np.abs(T_2D_new - T_2D_old))
             phi_change = np.linalg.norm(phi_old - phi_new)
             total_C_change = np.max(np.linalg.norm(C_old-C_new, axis=1)) #based on which DNP group sees the greatest change
+
             
-            if phi_change <= PHI_TOL and total_C_change <= C_TOL:
+            if phi_change <= PHI_TOL and total_C_change <= C_TOL and T_change <= T_TOL:
                 break
             elif picard_iter == (MAX_PICARD_ITERS -1):
-                print(f'Picard on time {t*dt} did not converge in {MAX_PICARD_ITERS} iterations\nFinal phi change = {phi_change}\nFinal C change = {total_C_change}')
+                print(f'Picard on time {t*dt} did not converge in {MAX_PICARD_ITERS} iterations\nFinal phi change = {phi_change}\nFinal C change = {total_C_change}\nFinal T change = {T_change}')
 
             #update old picard values
             phi_old = np.copy(phi_new)
             C_old = np.copy(C_new)
+            T_2D_old = np.copy(T_2D_new)
+
+
 
         phi1 = np.copy(phi_new)
         C1 = np.copy(C_new)
-
-        temperature_2D = temp_solver(phi1, fission_xs, ce.rod_mask, mat_id_array, N, ce.h_cell)[0] #TODO update to temperature uses the new flux but the old fission_xs, feels wrong but couldn't be any other way, I think?
-        temperature_1D = temperature_2D.ravel(order='C')
-        mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(temperature_1D, ppm1, ce.rod_mask_flattened, water_temperature = water_temperature, binning_tolerance = bin_acc)
-        fission_xs = np.array([cell_xs[4] if len(cell_xs) > 4 else np.zeros(G) for cell_xs in mgxs_list])
-        mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
-        M = xs_operator(N=N ,mgxs_list = mgxs_list, mgxs_index_array=mgxs_index_array, dt = dt) #does not depend on C so it can be updated outside the picard if temeprature stays out of the picard
+        temperature_2D_1 = np.copy(T_2D_new) #included in case we want it later
 
         k_eff = np.linalg.norm(np.trapezoid(phi1.reshape(N**2, G),E_edges[1:],axis=0)/np.trapezoid(phi0.reshape(N**2, G),E_edges[1:],axis=0)) #dividing flux spectra integrals to get k_eff TODO determine energy edge selection
         
         phi0 = np.copy(phi1)
         C0 = np.copy(C1)
+        temperature_2D_0 = np.copy(temperature_2D_1)
 
-
-        
     return FloatingPointError #not sure what to return right now
+
+#%%
+if __name__ == "__main__":
+    time_loop(ppm1=ce.BORON_PPM, duration=1, dt=1)
