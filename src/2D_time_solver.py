@@ -9,7 +9,7 @@ from solvers.diffusion_setups import *
 import coupled_eigensolver as ce
 from solvers.time_setups import *
 from solvers.heat_generation import solve_temperature_backward_euler
-
+from solvers.data_lib import Data_Lib
 from materials.mgxs_data.mgxs_reader import *
 #%%
 LAMBDAS = np.array([0.0124,0.0305,0.111,0.301,1.14,3.01]) #1->6 precursor groups
@@ -138,6 +138,16 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
     N = ce.N
     #when saving temperatures use T_map = sps.csr_array(T-300.0) #done so that water, which is all the same temperature, is not stored saving significant space
     ppm0=ce.BORON_PPM
+
+    data = Data_Lib(
+        energy_edges=mgxs_cont(int(ce.T_BOUNDARY), int(ppm0), give_energies=True)[1],
+        betas = BETAS,
+        lambdas=LAMBDAS,
+        PPM0=ppm0,
+        PPM1=ppm1,
+        duration=duration,
+        dt=dt
+        )
     
     temperature_2D_0 = ce.temperature_2D
     temperature_1D = temperature_2D_0.ravel(order='C')
@@ -150,6 +160,9 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
     )
     G = len(mgxs_list[0][1])
     mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
+
+    data.add_xs_data(mgxs_list, mgxs_index_array)###################################################################################################
+
     initial_fission_xs = np.array([
         cell_xs[4] if len(cell_xs) > 4 else np.zeros(G)
         for cell_xs in mgxs_list
@@ -198,8 +211,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
         (f_d @ phi0) / (k0 * lam)
         for f_d, lam in zip(f_d0, LAMBDAS)
     ])
-    #inverse-velocities are stored with fuel currently in position 9, water assumed to reuse the fuel values can be changed if this proves too difficult
-    
+        
     power_history = np.array([
         total_reactor_power(
             phi0,
@@ -208,6 +220,10 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
             ce.h_cell,
         )
     ])
+
+    data.add_phi_and_C(phi0, C0) #################################################################################################
+    data.add_temperature_map(temperature_2D_0, sparse=True) #####################################################################
+
     for t in range(num_steps): #subscripts 0 & 1 = time
         print(f't={t*dt}')
         C_old = np.copy(C0)
@@ -287,17 +303,24 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
         phi1 = np.copy(phi_new)
         C1 = np.copy(C_new)
         temperature_2D_1 = np.copy(T_2D_new) #included in case we want it later
+
+        data.add_phi_and_C(phi1, C1)#####################################################################################
+        data.add_xs_data(mgxs_list, mgxs_index_array)####################################################################
+        data.add_temperature_map(temperature_2D_1, sparse=True)##########################################################
         
         phi0 = np.copy(phi1)
         C0 = np.copy(C1)
         temperature_2D_0 = np.copy(temperature_2D_1)
 
+    data.add_misc(power_history) ##############################################################
+    data.h5_export('test.h5')##################################################################
     return power_history
 
 #%%
 if __name__ == "__main__":
     dt = 1e-5
-    power_history = time_loop(ppm1=10_000, duration=1e-4, dt=dt)
+    duration = 5e-5
+    power_history = time_loop(ppm1=10_000, duration=duration, dt=dt)
     #plotting
     import matplotlib.pyplot as plt
     time_history = np.arange(power_history.size) * dt
