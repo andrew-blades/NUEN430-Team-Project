@@ -140,7 +140,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
     ppm0=ce.BORON_PPM
 
     data = Data_Lib(
-        energy_edges=mgxs_cont(int(ce.T_BOUNDARY), int(ppm0), give_energies=True)[1],
+        energy_edges=mgxs_cont(int(ce.T_BOUNDARY), int(ppm0), give_energies=True, no_water=True)[1],
         betas = BETAS,
         lambdas=LAMBDAS,
         PPM0=ppm0,
@@ -160,8 +160,6 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
     )
     G = len(mgxs_list[0][1])
     mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
-
-    data.add_xs_data(mgxs_list, mgxs_index_array)###################################################################################################
 
     initial_fission_xs = np.array([
         cell_xs[4] if len(cell_xs) > 4 else np.zeros(G)
@@ -223,6 +221,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
 
     data.add_phi_and_C(phi0, C0) #################################################################################################
     data.add_temperature_map(temperature_2D_0, sparse=True) #####################################################################
+    data.add_max_temp_xs(mgxs_list)##################################################################################################
 
     for t in range(num_steps): #subscripts 0 & 1 = time
         print(f't={t*dt}')
@@ -235,7 +234,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
             temperature_1D = T_2D_old.ravel(order='C')
             mgxs_list = ce.mgxs_interpolator.update_xs_by_temperature(temperature_1D, ppm1, ce.rod_mask_flattened, water_temperature = water_temperature, binning_tolerance = bin_acc)
             fission_xs = np.array([cell_xs[4] if len(cell_xs) > 4 else np.zeros(G) for cell_xs in mgxs_list])
-            mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
+            #mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape) #no need to redefine this every time
             
             M = xs_operator(N=N, mgxs_list=mgxs_list, mgxs_index_array=mgxs_index_array, dt=dt, k=k0)
             RHS = backward_RHS(N=N, mgxs_list = mgxs_list, mgxs_index_array=mgxs_index_array, phi=phi0, C=C_old, dt=dt)
@@ -305,15 +304,15 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
         temperature_2D_1 = np.copy(T_2D_new) #included in case we want it later
 
         data.add_phi_and_C(phi1, C1)#####################################################################################
-        data.add_xs_data(mgxs_list, mgxs_index_array)####################################################################
         data.add_temperature_map(temperature_2D_1, sparse=True)##########################################################
+        data.add_max_temp_xs(mgxs_list)####################################################################
         
         phi0 = np.copy(phi1)
         C0 = np.copy(C1)
         temperature_2D_0 = np.copy(temperature_2D_1)
 
     data.add_misc(power_history) ##############################################################
-    data.h5_export('test.h5')##################################################################
+    data.h5_export('output/time_step_data.h5')##################################################################
     return power_history
 
 #%%
