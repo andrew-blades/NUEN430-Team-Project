@@ -169,7 +169,7 @@ def update_xs_by_temperature(
 
     return updated_xs
                                                                                                                                                 
-def build_delayed_fission(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float, beta:float):
+def build_delayed_fission(N:int, id_array:np.ndarray, mgxs:list, h:int, h_cell:float, beta:float):
     #copied from build_fission_groups with necessary modifications to make it spit out delayed precursors
     #TODO consider changing to use nu-delayed-fission from open-mc instead of the current approximation
     """Builds the fission block f_h = diag_P(beta * (nu*Sigma_f)_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth.
@@ -204,22 +204,21 @@ def build_f_d_array(mgxs_list, G, mat_id_array, N, h_cell, beta):
     f : scipy.sparse.csr_matrix
         delayed nu-fission matrix assembled from the fission blocks.
     """
-    RHS_arrays = np.empty((G, G), dtype=object)
-    for g in range(G): #receiving group, TODO maybe not needed here
-        for h in range(G):
-            RHS_arrays[g, h] = build_delayed_fission(N, mat_id_array, mgxs_list, g, h, h_cell, beta)
+    RHS_arrays = np.empty((1, G), dtype=object)
+    for h in range(G): #no need for little g, should now automatically convert phi with energy dependance into C with only spatial dependance
+        RHS_arrays[0, h] = build_delayed_fission(N, mat_id_array, mgxs_list, h, h_cell, beta)
 
     f = sps.block_array(RHS_arrays, format='csr')
     return f
 
 
-def build_inverse_velocity(N:int, id_array:np.ndarray, mgxs:list, g:int, h:int, h_cell:float):
+def build_inverse_velocity(N:int, id_array:np.ndarray, mgxs:list, h:int, h_cell:float):
     #copied from build_fission_groups with necessary modifications to make it spit out vinv for fuel and water
     """Builds the inverse velocity block vinvh = diag_P(vinv_h,P * V_P), where V_P = h_cell**2 is the cell volume per unit depth."""
     #(nu*sigma_f)_h as a vector over all cells: only materials that have fission data (index 6 in the list, fuel only) contribute, others are 0
   
     vinv_coeffs = np.array([material[-1][h] for material in mgxs]) #done with [-1] indexing because this way it doesn't require reshuffling the older builders
-    vinv = vinv_coeffs.ravel(order='C')
+    vinv = vinv_coeffs[id_array].ravel(order='C')
     block = sps.diags(vinv*h_cell**2, 0, shape=(N*N, N*N), format='csr')
 
     return block
@@ -245,18 +244,21 @@ def build_Vinv_array(mgxs_list, G, mat_id_array, N, h_cell):
     Vinv : scipy.sparse.csr_matrix
         Full fission matrix assembled from the fission blocks.
     """
-    RHS_arrays = np.empty((G, G), dtype=object)
-    for g in range(G): #receiving group, TODO maybe not needed here
-        for h in range(G):
-            RHS_arrays[g, h] = build_inverse_velocity(N, mat_id_array, mgxs_list, g, h, h_cell)
-
-    Vinv = sps.block_array(RHS_arrays, format='csr')
+    #RHS_arrays = np.empty((G, G), dtype=object)
+    #for h in range(G):
+    #    RHS_arrays[h, h] = build_inverse_velocity(N, mat_id_array, mgxs_list, h, h_cell)
+    #Vinv = sps.block_array(RHS_arrays, format='csr')
+    #TODO commented above is the original, which leaves off diagonals unitialized since they aren't filled with zeros, below is an AI rewrite to fix this problem 
+    
+    diagonal_blocks = [build_inverse_velocity(N, mat_id_array, mgxs_list, h, h_cell) for h in range(G)]
+    Vinv = sps.block_diag(diagonal_blocks, format ='csr')
+    
     return Vinv
 
 def C_prod(f_d, phi:np.ndarray, N:int, E_centers:np.ndarray): #C produced from fission, if used for equilibrium C can be called directly but will result in lambda being baked in
+    #TODO not needed due to changes simplifying the f_d@phi operation, remove when finalized
     G = len(E_centers)
     C = f_d@phi
-    C_E = np.trapezoid(C.reshape(N**2, G),E_centers,axis=1) #shapes it into spatial rows and energy colums then sums over the columns ([0,0]+[1,0]+...) (integrates over the energies) 
     return C
 
 

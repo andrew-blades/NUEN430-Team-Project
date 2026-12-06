@@ -90,10 +90,11 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
     phi0 = corrected_initial_phi()
 
     f_d0 = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
-    C0 = np.stack([C_prod(f_d, phi0, N, E_centers)/lam for f_d, lam in zip(f_d0, LAMBDAS)]) #lambda not built in because it was divided out, needs to be readded later  
+    C0 = np.stack([(f_d@phi0)/lam for f_d, lam in zip(f_d0, LAMBDAS)]) #lambda not built in because it was divided out, needs to be readded later  
     #inverse-velocities are stored with fuel currently in position 9, water assumed to reuse the fuel values can be changed if this proves too difficult
     
     for t in range(int(duration/dt)): #subscripts 0 & 1 = time 
+        print(f't={t*dt}')
         C_old = np.copy(C0)
         phi_old = np.copy(phi0)
         T_2D_old = np.copy(temperature_2D_0)
@@ -111,7 +112,7 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
 
             f_d_new = [build_f_d_array(mgxs_list, ce.G, mgxs_index_array, N, ce.h_cell, beta = B) for B in BETAS]
 
-            DNP_prod = np.stack([C_prod(f_d, phi_new, N, E_centers) for f_d in f_d_new])
+            DNP_prod = np.stack([f_d@phi_new for f_d in f_d_new])
 
             C_new = (C0 + (dt * DNP_prod)) / (1 + (LAMBDAS[:, None] * dt)) #LAMBDAS[:, None] is the AI recommended way to avoid having shape mismatches
 
@@ -149,5 +150,5 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
 
 #%%
 if __name__ == "__main__":
-    time_loop(ppm1=ce.BORON_PPM, duration=60, dt=1)
+    time_loop(ppm1=17000, duration=60, dt=1)
 # %%
