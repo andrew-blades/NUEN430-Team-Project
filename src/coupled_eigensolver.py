@@ -21,7 +21,7 @@ BORON_PPM = 17_000 #16488
 T_BOUNDARY = 300.0 #K, water and outer boundary are clamped to this before every temperature solve
 
 #Instantiate interpolator
-mgxs_interpolator = MGXSInterpolator([294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200], [17000, 17500, 18000])
+mgxs_interpolator = MGXSInterpolator([294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200], [10_000, 16000, 17000, 17500, 18000, 25000])
 
 #Setting up material arrays and cell indices
 mat_id_array, h_cell = build_single_rod_mesh(n=N, quarter=False)
