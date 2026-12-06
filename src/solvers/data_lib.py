@@ -3,15 +3,18 @@ import numpy as np
 import scipy.sparse as sps
 
 class Data_Lib:
-    def __init__(self, energy_edges, betas, lambdas, duration, dt):
+    def __init__(self, energy_edges, betas, lambdas, PPM0, PPM1, duration, dt):
         self.energy_edges = energy_edges
         self.betas = betas
         self.lambdas = lambdas
+        self.PPM0 = PPM0
+        self.PPM1 = PPM1
         self.num_delayed_groups = len(betas)
         self.duration = duration
         self.dt = dt
         self.time = np.arange(0, duration+dt, dt) #might need to change the stop
         self.temperature_maps = len(self.time) * [None]
+
         self._phi = len(self.time) * [None]
         self._C = len(self.time) * [None]
         self._power = len(self.time) * [None]
@@ -44,4 +47,41 @@ class Data_Lib:
         else:
             self.temperature_maps.append(temp_map)
 
-    def h5_export:
+    def add_phi_and_C(self, phi, C):
+        self._phi.append(phi)
+        self._C.append(C)
+
+    def add_misc(self, power): #catch all for anything else to add
+        self._power.append(power)
+
+    def h5_export(self, filename):
+        file = h5py.File(filename, "w")
+        file.attrs['energy_groups'] = len(self.energy_edges) - 1
+        file.attrs['group structure'] = self.energy_edges
+        file.attrs['num_delayed_groups'] = self.num_delayed_groups
+        file.attrs['PPMs[initial, insertion]'] = np.array([self.PPM0, self.PPM1]) #no lists allowed in h5
+        file.attrs['BETAS'] = self.betas
+        file.attrs['LAMBDAS'] = self.lambdas
+        file.attrs['times'] = self.time
+
+        phi_stack = np.stack(self._phi, axis = '0') #storing a bunch of column vectors #means that to get the right time step will have to index the correct vector in stack
+        C_stack = np.stack(self._C, axis = '0')
+        file['flux-spectra'] = phi_stack
+        file['DNP-conc'] = C_stack
+        file['Linear-power'] = np.array([self._power])
+
+        if type(self.temperature_maps[0]) == sps.sparray: #assumed that all maps are the same between sparse/dense, if they change just move the checks inside the loop and index with i
+            for i,t in enumerate(self.time):
+                file[f'{t}']['temperature-map-data'] = self.temperature_maps[i][0]
+                file[f'{t}']['temperature-map-indices'] = self.temperature_maps[i][1]
+                file[f'{t}']['temperature-map-indptr'] = self.temperature_maps[i][2]
+
+        elif type(self.temperature_maps[0]) == np.ndarray:
+            for i,t in enumerate(self.time):
+                file[f'{t}']['temperature-map'] = self.temperature_maps[i]
+
+
+
+        #TODO find a way to handle the list of list structures of the xs data, likely a more complicated/nested version of the temperature map method
+
+        file.close()
