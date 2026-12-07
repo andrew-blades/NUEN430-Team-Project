@@ -152,6 +152,7 @@ def time_loop(
             boron_ppm=17_000,
             boundary_temperature=300,
             volumetric_heat_w_cm3=30,
+            temperature_tol=T_TOL
         )
 
 
@@ -302,7 +303,7 @@ def time_loop(
 if __name__ == "__main__":
     dt = 1e-5
     duration = 5e-5
-    power_history = time_loop(ppm1=10_000, duration=duration, dt=dt, N=50)
+    power_history = time_loop(ppm1=16800, duration=duration, dt=dt, N=50, T_TOL=1e-2)
     #plotting
     import matplotlib.pyplot as plt
     time_history = np.arange(power_history.size) * dt

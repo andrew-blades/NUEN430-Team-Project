@@ -52,7 +52,7 @@ def solve_coupled_eigensolver(
     if mgxs_interpolator is None:
         mgxs_interpolator = MGXSInterpolator(
             [294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200],
-            [10_000, 16000, 16400, 16500, 16700, 16800, 17000, 17500, 18000, 25000],
+            [10_000, 16000, 16400, 16500, 17000, 17500, 18000, 25000],
         )
 
     thermo_props = create_thermoprop_dense_matrices(
