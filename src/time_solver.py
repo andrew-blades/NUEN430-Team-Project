@@ -380,7 +380,7 @@ def run_null_transient():
 
 def run_transient_convergence_study():
     dt_values = np.array([1.25e-3/2, 1.25e-3, 2.5e-3, 5e-3, 1e-2])
-    reference_dt = dt_values[0]/4  # 4x smaller than finest test dt
+    reference_dt = dt_values[0]/8  # 8x smaller than finest test dt
     duration = 0.2
 
     # Run reference simulation
@@ -439,5 +439,5 @@ def run_transient_convergence_study():
 #%%
 if __name__ == "__main__":
     run_transient_convergence_study()
-    #data.h5_export(f'output/time_step_data_{dt}.h5')##################################################################
+    #data.h5_export(f'output/time_step_data_{dt}.h5')###########im rerunn#######################################################
 # %%
