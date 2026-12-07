@@ -46,25 +46,7 @@ def solve_coupled_eigensolver(
         mat_id_array, h_cell = build_single_rod_mesh(n=N, quarter=False)
     else:
         mat_id_array = np.asarray(mat_id_array)
-        if mat_id_array.shape != (N, N):
-            raise ValueError(f"mat_id_array must have shape ({N}, {N})")
-        if h_cell is None:
-            raise ValueError("h_cell is required when mat_id_array is supplied")
 
-    if not isinstance(N, int) or N <= 0:
-        raise ValueError("N must be a positive integer")
-    if h_cell is None or h_cell <= 0:
-        raise ValueError("h_cell must be positive")
-    if volumetric_heat_w_cm3 <= 0:
-        raise ValueError("volumetric_heat_w_cm3 must be positive")
-    if max_eigen_iters <= 0 or max_picard_iters <= 0:
-        raise ValueError("solver iteration limits must be positive")
-    if eigen_tol <= 0 or temperature_tol <= 0 or k_tol <= 0:
-        raise ValueError("solver tolerances must be positive")
-    if relaxation <= 0 or relaxation > 1:
-        raise ValueError("relaxation must be in the interval (0, 1]")
-    if binning_tolerance is not None and binning_tolerance < 0:
-        raise ValueError("binning_tolerance cannot be negative")
 
     mat_id_array_flattened = mat_id_array.ravel(order='C')
     rod_mask = mat_id_array == 1
@@ -79,7 +61,7 @@ def solve_coupled_eigensolver(
     thermo_props = create_thermoprop_dense_matrices(
         mat_id_array,
         ["density", "specific_heat", "thermal_conductivity"],
-        str(Path(__file__).resolve().parents[1]/ "materials" / "thermophysical.yaml"),
+        str(Path(__file__).resolve().parents[1]/ "src" / "materials" / "thermophysical.yaml"),
     )
     k_conductivity = thermo_props[2]
     k_x_faces, k_y_faces = harmonic_averager(k_conductivity)
