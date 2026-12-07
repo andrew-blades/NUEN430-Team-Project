@@ -14,6 +14,7 @@ from solvers.interpolator import MGXSInterpolator
 
 k_entries = []
 average_temperature = []
+temperature_changes = []
 VOL_HEAT_RATE = 30 # Fuel-average heat generation, W/cm^3
 N = 100
 MGXS_DIR = Path(__file__).resolve().parent / "materials" / "mgxs_data" / "k_eff_1" / "mgxs"
@@ -88,6 +89,7 @@ RELAXATION = 0.7 # 1.0 = no relaxation; lower values damp the temperature update
 
 temperature_2D = np.full(mat_id_array.shape, T_BOUNDARY) #Starting guess, uniform temperature
 k_old = None
+
 for picard_iter in range(MAX_PICARD_ITERS):
 
     temperature_1D = temperature_2D.ravel(order='C')
@@ -134,6 +136,7 @@ for picard_iter in range(MAX_PICARD_ITERS):
 
     # 5. Relax and check convergence
     T_change = np.max(np.abs(T_new - temperature_2D))
+    temperature_changes.append(T_change)
     temperature_2D = temperature_2D + RELAXATION * (T_new - temperature_2D)
     average_temperature.append(np.mean(temperature_2D[rod_mask]))
     k_change = np.inf if k_old is None else abs(k - k_old)
@@ -158,6 +161,16 @@ if __name__ == "__main__":
     import matplotlib.pyplot as plt
     plt.imshow(temperature_2D, origin='lower', cmap='hot', interpolation='nearest')
     plt.colorbar(label='Temperature (K)')
+    plt.show()
+
+    fig, k_ax = plt.subplots()
+    k_ax.plot(range(len(k_entries)), k_entries)
+    k_ax.set_xlabel('Picard iteration')
+    k_ax.set_ylabel('k')
+
+    temperature_ax = k_ax.twinx()
+    temperature_ax.plot(range(len(temperature_changes)), temperature_changes, color='tab:red')
+    temperature_ax.set_ylabel('Max temperature change (K)')
     plt.show()
 
 
