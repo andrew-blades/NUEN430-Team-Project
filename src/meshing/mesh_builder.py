@@ -31,6 +31,45 @@ def build_empty_array(x_dim, y_dim, n):
     array = np.zeros((n, n), dtype=np.float32)
     return array, hx
 
+def build_square_rod(x_dim = ROD_PITCH, y_dim = ROD_PITCH, n = 100, quarter=False):
+    """
+    Build a 2D mesh for a square rod within a specified domain.
+
+    Parameters:
+    x_dim (float): The length of the domain in the x-direction.
+    y_dim (float): The length of the domain in the y-direction.
+    n (int): The number of divisions in both x and y directions. 
+    quarter (bool): If True, build and return the fourth quadrant.
+
+    Returns:
+    array (ndarray): The nxn 2D array representing the mesh, with the rod region marked.
+    hx (float): The spacing in the x-direction (and y-direction, since spacing is equal).
+
+    """
+    if quarter:
+        x_dim /= 2
+        y_dim /= 2
+        array, hx = build_empty_array(x_dim, y_dim, n)
+        rod_half = ROD_DIAMETER / 2
+        cx, cy = x_dim / 2, y_dim / 2
+        for i in range(n):
+            for j in range(n):
+                x = (i+0.5) * hx
+                y = (j + 0.5) * hx
+                if abs(x - cx) <= rod_half and abs(y - cy) <= rod_half:
+                    array[i, j] = 1.0
+        return array.astype(int), hx
+
+    array, hx = build_empty_array(x_dim, y_dim, n)
+    rod_half = ROD_DIAMETER / 2
+    cx, cy = x_dim / 2, y_dim / 2
+    for i in range(n):
+        for j in range(n):
+            x = (i + 0.5) * hx
+            y = (j + 0.5) * hx
+            if abs(x - cx) <= rod_half and abs(y - cy) <= rod_half:
+                array[i, j] = 1.0
+    return array.astype(int), hx
 
 def build_single_rod_mesh(x_dim=ROD_PITCH, y_dim=ROD_PITCH, n=100, quarter=False):
     """
