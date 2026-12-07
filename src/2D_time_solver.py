@@ -312,14 +312,14 @@ def time_loop(ppm1, duration = 60, dt = 1, mat_id_array = ce.mat_id_array, water
         temperature_2D_0 = np.copy(temperature_2D_1)
 
     data.add_misc(power_history) ##############################################################
-    data.h5_export('output/time_step_data.h5')##################################################################
-    return power_history
+
+    return power_history, data
 
 #%%
 if __name__ == "__main__":
-    dt = 1e-5
-    duration = 5e-5
-    power_history = time_loop(ppm1=10_000, duration=duration, dt=dt)
+    dt = 1e-5 #0.1,0.2,0.4,0.8,1.6
+    duration = 1e-3
+    power_history, data = time_loop(ppm1=16800, duration=duration, dt=dt, MAX_PICARD_ITERS=15, PHI_TOL=0.1, C_TOL=0.1)
     #plotting
     import matplotlib.pyplot as plt
     time_history = np.arange(power_history.size) * dt
@@ -327,4 +327,5 @@ if __name__ == "__main__":
     plt.xlabel('Time (s)')
     plt.ylabel('Total modeled linear power (W/cm)')
     plt.show()
+    data.h5_export(f'output/time_step_data_{dt}.h5')##################################################################
 # %%
