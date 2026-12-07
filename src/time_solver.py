@@ -407,9 +407,9 @@ def time_loop(
 
 #%%
 if __name__ == "__main__":
-    dt = 1e-5 #0.1,0.2,0.4,0.8,1.6
-    duration = 1e-4
-    power_history, data = time_loop(ppm1=16800, N=50, duration=duration, dt=dt, MAX_PICARD_ITERS=15, PHI_TOL=0.1, C_TOL=0.1)
+    dt = 1e-2 #0.1,0.2,0.4,0.8,1.6
+    duration = 5
+    power_history, data = time_loop(ppm1=16500, N=50, duration=duration, dt=dt, MAX_PICARD_ITERS=15, PHI_TOL=0.1, C_TOL=0.1)
     #plotting
     import matplotlib.pyplot as plt
     time_history = np.arange(power_history.size) * dt
@@ -418,4 +418,3 @@ if __name__ == "__main__":
     plt.ylabel('Total modeled linear power (W/cm)')
     plt.show()
     data.h5_export(f'output/time_step_data_{dt}.h5')##################################################################
-# %%
