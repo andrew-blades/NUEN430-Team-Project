@@ -251,7 +251,7 @@ def solve_coupled_eigensolver(
         "average_temperature_history": average_temperature,
     }
 
-if __name__ == "__main__":
+def plot_coupled_picard_convergence():
     import matplotlib.pyplot as plt
 
     eigen_state = solve_coupled_eigensolver(N=50, temperature_tol=1e-3)
@@ -282,4 +282,38 @@ if __name__ == "__main__":
     #plt.savefig('coupled_convergence.svg', bbox_inches='tight')
     plt.show()
 
+if __name__ == "__main__":
+    N_vals = [50,100,200,400,800]
+    N_reference = N_vals[-1]*2
+    k_vals = []
+    reference_eigen_state = solve_coupled_eigensolver(N=N_reference, temperature_tol=1e-9)
+    reference_k = reference_eigen_state["k"]
+
+    with open("reference_solution.npy", "wb") as f:
+        np.save(f, np.array([np.max(reference_eigen_state["temperature_2D"])]))
+        np.save(f, np.array([reference_k]))
+
+    for n in N_vals:
+        eigen_state = solve_coupled_eigensolver(N=n, temperature_tol=1e-9)
+        k_vals.append(eigen_state["k"])
+
+    k_vals = np.array(k_vals)
+    with open("k_vals.npy", "wb") as f:
+        np.save(f, k_vals)
+
+    reference_k = np.asarray(reference_k)
+    errors = np.array([
+        np.linalg.norm(np.asarray(k) - reference_k) / np.linalg.norm(reference_k)
+        for k in k_vals
+    ])
+    orders = np.log(errors[:-1] / errors[1:]) / np.log(np.array(N_vals[1:]) / np.array(N_vals[:-1]))
+
+    import matplotlib.pyplot as plt
+    plt.loglog(N_vals, errors, marker='o')
+    plt.xlabel('Grid size N')
+    plt.ylabel(r'Relative error in $k_{eff}$')
+    plt.grid(True, which='both', linestyle='--', alpha=0.5)
+    plt.savefig('k_eff_convergence_study.svg', bbox_inches='tight')
+    plt.show()
+    print("Observed orders of convergence:", orders)
 
