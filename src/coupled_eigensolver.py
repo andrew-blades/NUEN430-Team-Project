@@ -52,13 +52,13 @@ def solve_coupled_eigensolver(
     if mgxs_interpolator is None:
         mgxs_interpolator = MGXSInterpolator(
             [294, 300, 324, 350, 374, 400, 424, 450, 474, 500, 524, 550, 574, 600, 624, 650, 800, 1000, 1200],
-            [10_000, 16000, 17000, 17500, 18000, 25000],
+            [10_000, 16000, 16400, 16500, 16700, 16800, 17000, 17500, 18000, 25000],
         )
 
     thermo_props = create_thermoprop_dense_matrices(
         mat_id_array,
         ["density", "specific_heat", "thermal_conductivity"],
-        str(Path(__file__).resolve().parents[1] / "materials" / "thermophysical.yaml"),
+        str(Path(__file__).resolve().parents[1]/ "src" / "materials" / "thermophysical.yaml"),
     )
     k_conductivity = thermo_props[2]
     k_x_faces, k_y_faces = harmonic_averager(k_conductivity)
@@ -173,6 +173,48 @@ def solve_coupled_eigensolver(
             break
     else:
         print(f"Picard loop did not converge after {max_picard_iters} iterations")
+
+    # Recalculate the final eigensolution at the returned temperature field.
+    temperature_1D = temperature_2D.ravel(order='C')
+    mgxs_list = mgxs_interpolator.update_xs_by_temperature(
+        temperature_1D,
+        boron_ppm,
+        rod_mask_flattened,
+        water_temperature=boundary_temperature,
+        binning_tolerance=binning_tolerance,
+    )
+    fission_xs = np.array([
+        cell_xs[4] if len(cell_xs) > 4 else np.zeros(G)
+        for cell_xs in mgxs_list
+    ])
+    mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
+    A = sps.block_array(
+        build_LHS_array(mgxs_list, G, mgxs_index_array, N, h_cell),
+        format='csr',
+    )
+    F = build_F_array(mgxs_list, G, mgxs_index_array, N, h_cell)
+    k, phi, eigen_iterations = perform_scaled_power_iteration(
+        A,
+        F,
+        G,
+        N,
+        max_iters=max_eigen_iters,
+        k_0=k,
+        tol=eigen_tol,
+    )
+    phi, heat_gen_map = normalize_fission_heat(
+        phi,
+        fission_xs,
+        rod_mask,
+        volumetric_heat_w_cm3,
+        energy_per_fission,
+        h_cell,
+    )
+    linear_power = np.sum(heat_gen_map) * h_cell**2
+    print(
+        f"Final flux recalculation: k = {k:.6f}, "
+        f"power iterations = {eigen_iterations}"
+    )
 
     heat_gen_map = heat_gen_map.reshape(mat_id_array.shape)
 
