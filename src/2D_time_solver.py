@@ -369,7 +369,7 @@ def time_loop(
 def run_null_transient():
     dt = 2e-3 #0.1,0.2,0.4,0.8,1.6
     duration = 0.2
-    power_history, data = time_loop(ppm1=16500, N=50, duration=duration, dt=dt, MAX_PICARD_ITERS=15, PHI_TOL=0.1, C_TOL=0.1)
+    power_history, data = time_loop(ppm1=17000, N=50, duration=duration, dt=dt, MAX_PICARD_ITERS=15, PHI_TOL=0.1, C_TOL=0.1)
     #plotting
     import matplotlib.pyplot as plt
     time_history = np.arange(power_history.size) * dt
@@ -378,8 +378,66 @@ def run_null_transient():
     plt.ylabel('Total modeled linear power (W/cm)')
     plt.show()
 
+def run_transient_convergence_study():
+    dt_values = np.array([1.25e-3/2, 1.25e-3, 2.5e-3, 5e-3, 1e-2])
+    reference_dt = dt_values[0]/4  # 4x smaller than finest test dt
+    duration = 0.2
+
+    # Run reference simulation
+    reference_power, _ = time_loop(
+        ppm1=16500, N=50, duration=duration, dt=reference_dt,
+        MAX_PICARD_ITERS=50, PHI_TOL=1e-8, C_TOL=1e-8
+    )
+    print(f"Completed reference simulation for dt={reference_dt}")
+
+    errors = []
+    for dt in dt_values:
+        power_history, _ = time_loop(
+            ppm1=16500, N=50, duration=duration, dt=dt,
+            MAX_PICARD_ITERS=50, PHI_TOL=1e-8, C_TOL=1e-8
+        )
+        
+        # Integer striding avoids floating-point mismatch in np.intersect1d
+        stride = round(dt / reference_dt)
+        ref_sampled = reference_power[::stride]
+        
+        # Trim to equal length in case of off-by-one endpoint handling
+        n_pts = min(len(ref_sampled), len(power_history))
+        diff = ref_sampled[:n_pts] - power_history[:n_pts]
+        
+        # Time-integrated L2 norm (normalized by sqrt(dt))
+        l2_norm = np.sqrt(dt * np.sum(diff**2))
+        errors.append(l2_norm)
+        print(f"dt={dt:.4e} | L2 error={l2_norm:.4e}")
+
+    errors = np.array(errors)
+
+    # Print observed order of convergence between consecutive dt values
+    for i in range(len(dt_values) - 1):
+        p = np.log(errors[i+1] / errors[i]) / np.log(dt_values[i+1] / dt_values[i])
+        print(f"Observed order ({dt_values[i]:.4e} -> {dt_values[i+1]:.4e}): p = {p:.3f}")
+    from matplotlib import pyplot as plt
+    num_timesteps = np.rint(duration / dt_values).astype(int)
+    sort_idx = np.argsort(num_timesteps)
+    num_timesteps = num_timesteps[sort_idx]
+    errors = errors[sort_idx]
+
+    plt.loglog(num_timesteps, errors, marker='o', label='Backward Euler')
+    ref_line1 = errors[0] * (num_timesteps / num_timesteps[0])**-1
+    ref_line2 = errors[0] * (num_timesteps / num_timesteps[0])**-2
+    plt.loglog(num_timesteps, ref_line1, '--', label='O(1/N) [slope -1]')
+    plt.loglog(num_timesteps, ref_line2, ':', label='O(1/N^2) [slope -2]')
+    
+    plt.xlabel('Number of time steps')
+    plt.ylabel('Time-integrated L2 error')
+    plt.grid(True, which='both', linestyle='--', alpha=0.5)
+    plt.legend()
+    plt.savefig('transient_convergence_study.svg', bbox_inches = 'tight')
+    plt.show()
+
+
 #%%
 if __name__ == "__main__":
-    run_null_transient()
+    run_transient_convergence_study()
     #data.h5_export(f'output/time_step_data_{dt}.h5')##################################################################
 # %%
