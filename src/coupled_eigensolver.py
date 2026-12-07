@@ -254,7 +254,7 @@ def solve_coupled_eigensolver(
 if __name__ == "__main__":
     import matplotlib.pyplot as plt
 
-    eigen_state = solve_coupled_eigensolver()
+    eigen_state = solve_coupled_eigensolver(N=200, temperature_tol=1e-3)
 
     temperature_2D = eigen_state["temperature_2D"]
     rod_mask = eigen_state["rod_mask"]
@@ -266,13 +266,17 @@ if __name__ == "__main__":
     plt.show()
 
     fig, k_ax = plt.subplots()
-    k_ax.plot(range(len(k_entries)), k_entries)
+    k_changes = np.abs(np.diff(k_entries))
+    k_ax.plot(range(1, len(k_entries)), k_changes, color='tab:blue')
+    k_ax.set_yscale('log')
     k_ax.set_xlabel('Picard iteration')
-    k_ax.set_ylabel('k')
+    k_ax.set_ylabel(r'$|\Delta k_{eff}|$')
 
     temperature_ax = k_ax.twinx()
     temperature_ax.plot(range(len(temperature_changes)), temperature_changes, color='tab:red')
-    temperature_ax.set_ylabel('Max temperature change (K)')
+    temperature_ax.set_yscale('log')
+    temperature_ax.set_ylabel(r'Max $\Delta T$ (K)')
+    #plt.savefig('coupled_convergence.svg', bbox_inches='tight')
     plt.show()
 
 
