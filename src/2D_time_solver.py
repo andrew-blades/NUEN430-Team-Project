@@ -11,6 +11,7 @@ from materials.mgxs_data.mgxs_reader import *
 #%%
 LAMBDAS = np.array([0.0124,0.0305,0.111,0.301,1.14,3.01]) #1->6 precursor groups
 BETAS = np.array([0.00021,0.00140,0.00126,0.00252,0.00074,0.00027]) #1->6 precursor groups
+P = 1 - np.sum(BETAS)
 ENERGY_PER_FISSION = 200e6 * 1.60218e-19
 bin_acc = 0.4 #Testing in coupled_eigensolver shows this gives the best balance between lookup speed and convergence speed
 #%%
@@ -28,55 +29,11 @@ def build_lam_chi_C_array(mgxs_list, G, mgxs_index_array, N, h_cell, C_g, p_num,
     energy_group_contributions = chi_d_cell * (lam * C_g)[None, :]
     return energy_group_contributions.ravel(order="C")
 
-
-def build_prompt_fission_array(
-    mgxs_list,
-    G,
-    mgxs_index_array,
-    N,
-    h_cell,
-    betas=BETAS,
-):
-    """Build the prompt contribution when the stored chi is the total spectrum."""
-    betas = np.asarray(betas, dtype=float)
-    prompt_mgxs_list = []
-
-    for cell in mgxs_list:
-        prompt_cell = list(cell)
-        if len(cell) > 7:
-            delayed_chi = np.asarray(cell[7], dtype=float)
-            expected_shape = (betas.size, G)
-            if delayed_chi.shape != expected_shape:
-                raise ValueError(
-                    "Unexpected delayed chi shape: "
-                    f"{delayed_chi.shape}, expected {expected_shape}"
-                )
-            prompt_cell[5] = (
-                np.asarray(cell[5], dtype=float)
-                - np.einsum("i,ig->g", betas, delayed_chi)
-            )
-        prompt_mgxs_list.append(prompt_cell)
-
-    return build_F_array(
-        prompt_mgxs_list,
-        G,
-        mgxs_index_array,
-        N,
-        h_cell,
-    )
-
-
 #backwards euler rewrite
 def xs_operator(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, dt:float, k:float, G:int, h_cell:float):
         #all xs should be the new xs
 
-        F = build_prompt_fission_array(
-            mgxs_list,
-            G,
-            mgxs_index_array,
-            N,
-            h_cell,
-        ) / k
+        F = build_F_array(mgxs_list, G, mgxs_index_array, N, h_cell, prompt_factor=P)/k #divide by k to get the initial state corrected since it will likely never be k=1 exactly (proper way is to divide the nu by k but that is integrated with fission) using total fission as prompt fission
 
         A = sps.block_array(build_LHS_array(mgxs_list, G, mgxs_index_array, N, h_cell)) #same idea as constructing from coupled_eigensolver but again accounting for differing temperatures
 
@@ -84,6 +41,52 @@ def xs_operator(N:int, mgxs_list:list, mgxs_index_array:np.ndarray, dt:float, k:
 
         M = (Vinv/dt) - (F-A)
         return M
+
+
+def solve_kinetic_eigenstate(
+    A,
+    prompt_fission,
+    delayed_fission,
+    mgxs_list,
+    mgxs_index_array,
+    N,
+    G,
+    h_cell,
+    initial_phi,
+    max_iters=1000,
+    tol=1e-7,
+):
+    phi = np.asarray(initial_phi, dtype=float).copy()
+    phi /= np.linalg.norm(phi)
+    k = 1.0
+
+    for iteration in range(max_iters):
+        delayed_source = np.zeros_like(phi)
+        for precursor, f_d in enumerate(delayed_fission):
+            delayed_source += build_lam_chi_C_array(
+                mgxs_list,
+                G,
+                mgxs_index_array,
+                N,
+                h_cell,
+                f_d @ phi,
+                precursor,
+                1.0,
+            )
+
+        phi_new = spla.spsolve(A, prompt_fission @ phi + delayed_source)
+        k_new = np.linalg.norm(phi_new)
+        phi_new /= k_new
+        flux_change = np.linalg.norm(phi_new - phi)
+        k_change = abs(k_new - k)
+        phi = phi_new
+        k = k_new
+        if flux_change <= tol and k_change <= tol:
+            return k, phi
+
+    raise RuntimeError(
+        f"Kinetic eigenstate did not converge in {max_iters} iterations"
+    )
 
 
 def total_reactor_power(phi, fission_xs, fuel_mask, h_cell):
@@ -150,18 +153,42 @@ def time_loop(
             mat_id_array=mat_id_array,
             h_cell=h_cell,
             boron_ppm=17_000,
-            boundary_temperature=300,
-            volumetric_heat_w_cm3=30,
+            boundary_temperature=300.0,
+            volumetric_heat_w_cm3=30.0,
             temperature_tol=T_TOL
         )
+    elif not isinstance(eigen_state, dict):
+        raise TypeError("eigen_state must be a dictionary returned by solve_coupled_eigensolver")
 
+    required_state = (
+        "N",
+        "G",
+        "mat_id_array",
+        "h_cell",
+        "rod_mask",
+        "rod_mask_flattened",
+        "temperature_2D",
+        "phi",
+        "mgxs_interpolator",
+        "boron_ppm",
+        "boundary_temperature",
+    )
+    missing_state = [key for key in required_state if key not in eigen_state]
+    if missing_state:
+        raise KeyError(f"eigen_state is missing required keys: {missing_state}")
 
     N = eigen_state["N"]
     G = eigen_state["G"]
-    mat_id_array = eigen_state["mat_id_array"] if mat_id_array is None else mat_id_array
     h_cell = eigen_state["h_cell"] if h_cell is None else h_cell
-    rod_mask = eigen_state["rod_mask"]
-    rod_mask_flattened = eigen_state["rod_mask_flattened"]
+    if mat_id_array is None:
+        mat_id_array = eigen_state["mat_id_array"]
+    else:
+        mat_id_array = np.asarray(mat_id_array)
+        if mat_id_array.shape != (N, N):
+            raise ValueError(f"mat_id_array must have shape ({N}, {N})")
+
+    rod_mask = mat_id_array == 1
+    rod_mask_flattened = rod_mask.ravel(order='C')
     mgxs_interpolator = eigen_state["mgxs_interpolator"]
     #when saving temperatures use T_map = sps.csr_array(T-300.0) #done so that water, which is all the same temperature, is not stored saving significant space
     ppm0 = eigen_state["boron_ppm"]
@@ -178,7 +205,17 @@ def time_loop(
         )
     
     temperature_2D_0 = np.copy(eigen_state["temperature_2D"])
-    mgxs_list = eigen_state["mgxs_list"]
+    if temperature_2D_0.shape != mat_id_array.shape:
+        raise ValueError("eigen_state temperature_2D shape must match mat_id_array")
+    temperature_1D = temperature_2D_0.ravel(order='C')
+    mgxs_list = mgxs_interpolator.update_xs_by_temperature(
+        temperature_1D,
+        ppm0,
+        rod_mask_flattened,
+        water_temperature = water_temperature,
+        binning_tolerance = bin_acc 
+    )
+    G = len(mgxs_list[0][1])
     mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape)
 
     initial_fission_xs = np.array([
@@ -186,9 +223,47 @@ def time_loop(
         for cell_xs in mgxs_list
     ])
 
+    A = sps.block_array(
+        build_LHS_array(
+            mgxs_list,
+            G,
+            mgxs_index_array,
+            N,
+            h_cell,
+        )
+    )
+    prompt_fission = build_F_array(
+        mgxs_list,
+        G,
+        mgxs_index_array,
+        N,
+        h_cell,
+        prompt_factor=P,
+    )
     f_d0 = [build_f_d_array(mgxs_list, G, mgxs_index_array, N, h_cell, beta = B) for B in BETAS]
-    k0 = eigen_state["k"]
-    phi0 = np.copy(eigen_state["phi"])
+    k0, phi0 = solve_kinetic_eigenstate(
+        A,
+        prompt_fission,
+        f_d0,
+        mgxs_list,
+        mgxs_index_array,
+        N,
+        G,
+        h_cell,
+        eigen_state["phi"],
+    )
+    initial_power = total_reactor_power(
+        eigen_state["phi"],
+        initial_fission_xs,
+        rod_mask,
+        h_cell,
+    )
+    phi0 *= initial_power / total_reactor_power(
+        phi0,
+        initial_fission_xs,
+        rod_mask,
+        h_cell,
+    )
     C0 = np.stack([
         (f_d @ phi0) / (k0 * lam)
         for f_d, lam in zip(f_d0, LAMBDAS)
@@ -216,12 +291,35 @@ def time_loop(
         picard_converged = False
         for picard_iter in range(MAX_PICARD_ITERS): #subscripts old & new = picard
             temperature_1D = T_2D_old.ravel(order='C')
-            mgxs_list = mgxs_interpolator.update_xs_by_temperature(temperature_1D, ppm1, rod_mask_flattened, water_temperature = water_temperature, binning_tolerance = bin_acc)
+            mgxs_list = mgxs_interpolator.update_xs_by_temperature(
+                temperature_1D,
+                ppm1,
+                rod_mask_flattened,
+                water_temperature=water_temperature,
+                binning_tolerance=bin_acc,
+            )
             fission_xs = np.array([cell_xs[4] if len(cell_xs) > 4 else np.zeros(G) for cell_xs in mgxs_list])
             #mgxs_index_array = np.arange(N * N).reshape(mat_id_array.shape) #no need to redefine this every time
             
-            M = xs_operator(N=N, mgxs_list=mgxs_list, mgxs_index_array=mgxs_index_array, dt=dt, k=k0, G=G, h_cell=h_cell)
-            RHS = backward_RHS(N=N, mgxs_list=mgxs_list, mgxs_index_array=mgxs_index_array, phi=phi0, C=C_old, dt=dt, G=G, h_cell=h_cell)
+            M = xs_operator(
+                N=N,
+                mgxs_list=mgxs_list,
+                mgxs_index_array=mgxs_index_array,
+                dt=dt,
+                k=k0,
+                G=G,
+                h_cell=h_cell,
+            )
+            RHS = backward_RHS(
+                N=N,
+                mgxs_list=mgxs_list,
+                mgxs_index_array=mgxs_index_array,
+                phi=phi0,
+                C=C_old,
+                dt=dt,
+                G=G,
+                h_cell=h_cell,
+            )
 
             phi_new = spla.spsolve(M,RHS)
             if not np.all(np.isfinite(phi_new)):
@@ -243,7 +341,15 @@ def time_loop(
 
             C_new = (C0 + (dt * DNP_prod)) / (1 + (LAMBDAS[:, None] * dt)) #LAMBDAS[:, None] is the AI recommended way to avoid having shape mismatches
 
-            T_2D_new = solve_temperature_backward_euler(phi_new, fission_xs, rod_mask, mat_id_array, temperature_2D_0, dt, h_cell,)
+            T_2D_new = solve_temperature_backward_euler(
+                phi_new,
+                fission_xs,
+                rod_mask,
+                mat_id_array,
+                temperature_2D_0,
+                dt,
+                h_cell,
+            )
             
 
             T_change = np.max(np.abs(T_2D_new - T_2D_old))
@@ -296,14 +402,14 @@ def time_loop(
         temperature_2D_0 = np.copy(temperature_2D_1)
 
     data.add_misc(power_history) ##############################################################
-    data.h5_export('output/time_step_data.h5')##################################################################
-    return power_history
+
+    return power_history, data
 
 #%%
 if __name__ == "__main__":
-    dt = 1e-5
-    duration = 5e-5
-    power_history = time_loop(ppm1=16800, duration=duration, dt=dt, N=50, T_TOL=1e-2)
+    dt = 1e-5 #0.1,0.2,0.4,0.8,1.6
+    duration = 1e-4
+    power_history, data = time_loop(ppm1=16800, N=50, duration=duration, dt=dt, MAX_PICARD_ITERS=15, PHI_TOL=0.1, C_TOL=0.1)
     #plotting
     import matplotlib.pyplot as plt
     time_history = np.arange(power_history.size) * dt
@@ -311,4 +417,5 @@ if __name__ == "__main__":
     plt.xlabel('Time (s)')
     plt.ylabel('Total modeled linear power (W/cm)')
     plt.show()
+    data.h5_export(f'output/time_step_data_{dt}.h5')##################################################################
 # %%
