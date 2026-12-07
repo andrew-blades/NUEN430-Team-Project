@@ -254,28 +254,31 @@ def solve_coupled_eigensolver(
 if __name__ == "__main__":
     import matplotlib.pyplot as plt
 
-    eigen_state = solve_coupled_eigensolver(N=200, temperature_tol=1e-3)
+    eigen_state = solve_coupled_eigensolver(N=50, temperature_tol=1e-3)
 
     temperature_2D = eigen_state["temperature_2D"]
     rod_mask = eigen_state["rod_mask"]
     k_entries = eigen_state["k_history"]
     temperature_changes = eigen_state["temperature_change_history"]
 
+    #Showing coupled convergence
     plt.imshow(temperature_2D, origin='lower', cmap='hot', interpolation='nearest')
     plt.colorbar(label='Temperature (K)')
     plt.show()
 
-    fig, k_ax = plt.subplots()
+    fig, k_ax = plt.subplots(figsize=(8, 5))
     k_changes = np.abs(np.diff(k_entries))
-    k_ax.plot(range(1, len(k_entries)), k_changes, color='tab:blue')
+    k_line, = k_ax.plot( range(1, len(k_entries)), k_changes, color='tab:blue', marker='o', linestyle='-', label=r'$|\Delta k_{eff}|$',)
     k_ax.set_yscale('log')
     k_ax.set_xlabel('Picard iteration')
     k_ax.set_ylabel(r'$|\Delta k_{eff}|$')
 
     temperature_ax = k_ax.twinx()
-    temperature_ax.plot(range(len(temperature_changes)), temperature_changes, color='tab:red')
+    temperature_line, = temperature_ax.plot( range(len(temperature_changes)), temperature_changes, color='tab:red', marker='o', linestyle='-', label=r'Max $\Delta T$ (K)',)
     temperature_ax.set_yscale('log')
     temperature_ax.set_ylabel(r'Max $\Delta T$ (K)')
+    k_ax.legend( handles=[k_line, temperature_line], loc='upper center', bbox_to_anchor=(0.5, -0.12), ncol=2, frameon=False,)
+    fig.subplots_adjust(bottom=0.2)
     #plt.savefig('coupled_convergence.svg', bbox_inches='tight')
     plt.show()
 
