@@ -296,7 +296,7 @@ def time_loop(
         temperature_2D_0 = np.copy(temperature_2D_1)
 
     data.add_misc(power_history) ##############################################################
-    #data.h5_export('output/time_step_data.h5')##################################################################
+    data.h5_export('output/time_step_data.h5')##################################################################
     return power_history
 
 #%%

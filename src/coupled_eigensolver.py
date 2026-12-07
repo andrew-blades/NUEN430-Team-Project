@@ -58,7 +58,7 @@ def solve_coupled_eigensolver(
     thermo_props = create_thermoprop_dense_matrices(
         mat_id_array,
         ["density", "specific_heat", "thermal_conductivity"],
-        str(Path(__file__).resolve().parents[1]/ "src" / "materials" / "thermophysical.yaml"),
+        str(Path(__file__).resolve().parents[1]/  "materials" / "thermophysical.yaml"),
     )
     k_conductivity = thermo_props[2]
     k_x_faces, k_y_faces = harmonic_averager(k_conductivity)
