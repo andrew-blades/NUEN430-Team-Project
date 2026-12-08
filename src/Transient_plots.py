@@ -6,12 +6,14 @@ from pathlib import Path
 import scipy.sparse as sps
 
 #%%
-def plot_temp_react(rerun = True):
-    dt = 0.3
+def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
+    """"plots a selection of data from the transient solver (max T over time, linear power over time, final, initial, and ΔT temperature maps)
+    if rerun == False then the dt must have been run before (duration does not select the file)"""
+
     filename = f'transient_data_{dt}.h5'
     file_path = (Path(__file__).resolve().parent/ "output"/ "transient_data"/ filename)
     if rerun:
-        power_history, data = time_loop(16000, 30, dt)
+        power_history, max_temp_history, data = time_loop(ppm, duration, dt, N = N)
         data.h5_export(filename)
 
     with h5py.File(file_path, 'r') as file:
@@ -27,7 +29,7 @@ def plot_temp_react(rerun = True):
             temp_map_data.append(file[f'{t}']["temperature-map-data"])
             temp_map_indices.append(file[f'{t}']["temperature-map-indices"])
             temp_map_indptr.append(file[f'{t}']["temperature-map-indptr"])
-        temp_maps = [sps.csr_array((_data,indices,indptr),shape=(100,100)) for _data,indices,indptr in zip(temp_map_data, temp_map_indices, temp_map_indptr)]
+        temp_maps = [sps.csr_array((_data,indices,indptr),shape=(N,N)) for _data,indices,indptr in zip(temp_map_data, temp_map_indices, temp_map_indptr)]
 
     def one():
         fig,ax = plt.subplots()
@@ -38,6 +40,7 @@ def plot_temp_react(rerun = True):
         ax.legend()
         ax.set_title(f'Maximum temperature over time, PPM0={ppms[0]}, PPM1={ppms[1]}')
         plt.show()
+        plt.close()
 
     def two():
         fig2,ax2 = plt.subplots()
@@ -47,30 +50,36 @@ def plot_temp_react(rerun = True):
         ax2.set_ylabel('Linear Power (W/cm)')
         ax2.legend()
         ax2.set_title(f'Linear power over time, PPM0={ppms[0]}, PPM1={ppms[1]}')
+        fig2.savefig()
         plt.show()
+        plt.close()
 
     def three():
         plt.imshow(temp_maps[0].toarray()+300, origin='lower', cmap='hot', interpolation='nearest')
         plt.colorbar(label=f'Temperature (K) at t = {times[0]}')
         plt.show()
+        plt.close()
 
     def four():
         plt.imshow(temp_maps[-1].toarray()+300, origin='lower', cmap='hot', interpolation='nearest')
         plt.colorbar(label=f'Temperature (K) at t = {times[-1]}')
         plt.show()
-    
+        plt.close()
+
+    def five():
+        plt.imshow((temp_maps[-1].toarray() - temp_maps[0].toarray()), origin='lower', cmap='hot', interpolation='nearest')
+        plt.colorbar(label=f'ΔT (K) from t={times[0]}s to t={times[-1]}')
+        plt.show()
+        plt.close()
+        
     one()
     two()
-    #three()
-    #four()
+    three()
+    four()
+    five()
 
 #%%
 if __name__ == "__main__":
-    plot_temp_react(rerun = False)
-
-    
-        
-    
-
+    plot_temp_react(30, 0.2, 16000, N=50, rerun = False)
 
 # %%

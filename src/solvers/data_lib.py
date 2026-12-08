@@ -59,7 +59,7 @@ class Data_Lib:
             self.temperature_maps.append(temp_map)
 
     def add_max_temp_xs(self, xs_data):
-        j =  self._T_max_index[0][-1] #since everything is created sequentially only need to use most recent
+        j =  self._T_max_index[-1][-1] #since everything is created sequentially only need to use most recent
         scatter = xs_data[j][0]
         scatter_data = scatter.data
         scatter_indices = scatter.indices
@@ -103,8 +103,8 @@ class Data_Lib:
             file.attrs['BETAS'] = self.betas
             file.attrs['LAMBDAS'] = self.lambdas
             file.attrs['times'] = self.time
-            file.attrs['maximum temperature'] = np.array(self._T_max[0]) #max temperature at eeach timestep
-            file.attrs['max temp 1D index'] = np.array(self._T_max_index[0]) #temperature_1D index where the max temperature is found
+            file.attrs['maximum temperature'] = np.array(self._T_max) #max temperature at eeach timestep
+            file.attrs['max temp 1D index'] = np.array(self._T_max_index) #temperature_1D index where the max temperature is found
             file.attrs['linear-power'] = self._power[0]
 
 
