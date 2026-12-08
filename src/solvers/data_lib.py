@@ -93,7 +93,8 @@ class Data_Lib:
         self._power.append(power)
 
     def h5_export(self, filename):
-        file = h5py.File(filename, "w")
+        """outputs transient data to the specified file name in the folder path output/transient_data/filename.h5"""
+        file = h5py.File(f'output/transient_data/{filename}', "w")
         try:
             file.attrs['num_energy_groups'] = len(self.energy_edges) - 1
             file.attrs['group edges'] = self.energy_edges

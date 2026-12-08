@@ -135,9 +135,7 @@ def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm 
         'chi',
         'nu-scatter matrix',
         'chi-delayed',
-        'decay-rate',
-        'inverse-velocity',
-        'beta'
+        'inverse-velocity'
     ]
 
     # Add tallies needed to compute MGXS
@@ -226,17 +224,7 @@ def mgxs_gen(energy_edges, fuel_temperature = 300, is_borated = True, boron_ppm 
                 chi_d_mgxs = mgxs_lib.get_mgxs(domain, 'chi-delayed')
                 chi_d = chi_d_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
                 xsdata.set_chi_delayed(chi_d, temperature=temperature)
-
-            if 'decay-rate' in mgxs_types: #used to verify order of other delayed info. Matches order with Lamdas in 2D precursor, values differ by about 7%
-               dcr_mgxs = mgxs_lib.get_mgxs(domain, 'decay-rate')
-               dcr = dcr_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
-               xsdata.set_decay_rate(dcr, temperature=temperature)
-
-            if 'beta' in mgxs_types:
-                beta_mgxs = mgxs_lib.get_mgxs(domain, 'beta')
-                beta = beta_mgxs.get_xs(nuclides='sum', xs_type = 'macro')
-                xsdata.set_beta(beta, temperature=temperature)
-            
+           
             # Add to library
             mg_lib.add_xsdata(xsdata)
 

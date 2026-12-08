@@ -231,3 +231,6 @@ src/materials/mgxs_data/tallies.xml
 src/materials/mgxs_data/statepoint.50.h5
 src/materials/mgxs_data/summary.h5
 src/materials/mgxs_data/tallies.out
+
+#transient data
+src/output/transient_data/
