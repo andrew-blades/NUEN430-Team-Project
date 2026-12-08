@@ -1,46 +1,67 @@
 #%%
 from time_solver import *
 import h5py
+import numpy as np
 import matplotlib.pyplot as plt 
 from pathlib import Path
 import scipy.sparse as sps
+from meshing.mesh_builder import build_single_rod_mesh
 
 #%%
-def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
-    """"plots a selection of data from the transient solver (max T over time, linear power over time, final, initial, and ΔT temperature maps)
-    if rerun == False then the dt and N must have been run before (duration does not select the file)"""
+def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True, ignore_h5 = False):
+    """Plot transient results.
+
+    If rerun is False, dt and N must have been run before (duration does not
+    select the file). If ignore_h5 is True, rerun solves in memory and skips
+    saving the transient data to HDF5.
+    """
 
     filename = f'transient_data_{dt}_{N}.h5'
     file_path = (Path(__file__).resolve().parent/ "output"/ "transient_data"/ filename)
     if rerun:
         power_history, max_temp_history, data = time_loop(ppm, duration, dt, N = N, MAX_PICARD_ITERS=10)
-        data.h5_export(filename)
+        if not ignore_h5:
+            data.h5_export(filename)
 
-    with h5py.File(file_path, 'r') as file:
-        max_temps = file.attrs['maximum temperature']
-        times = file.attrs['times']
-        ppms = file.attrs['PPMs[initial, insertion]']
-        lin_pows = file.attrs['linear-power']
+        max_temps = np.asarray(data._T_max)
+        times = np.asarray(data.time)
+        ppms = np.asarray([data.PPM0, data.PPM1])
+        lin_pows = np.asarray(data._power[0])
+        temp_maps = [
+            sps.csr_array((temp_entry[0], temp_entry[1], temp_entry[2]), shape=(N, N))
+            for temp_entry in data.temperature_maps
+        ]
+    else:
+        with h5py.File(file_path, 'r') as file:
+            max_temps = file.attrs['maximum temperature']
+            times = file.attrs['times']
+            ppms = file.attrs['PPMs[initial, insertion]']
+            lin_pows = file.attrs['linear-power']
 
-        temp_map_data = []
-        temp_map_indices = []
-        temp_map_indptr = []
-        for t in times:
-            temp_map_data.append(file[f'{t}']["temperature-map-data"])
-            temp_map_indices.append(file[f'{t}']["temperature-map-indices"])
-            temp_map_indptr.append(file[f'{t}']["temperature-map-indptr"])
-        temp_maps = [sps.csr_array((_data,indices,indptr),shape=(N,N)) for _data,indices,indptr in zip(temp_map_data, temp_map_indices, temp_map_indptr)]
+            temp_map_data = []
+            temp_map_indices = []
+            temp_map_indptr = []
+            for t in times:
+                temp_map_data.append(file[f'{t}']["temperature-map-data"])
+                temp_map_indices.append(file[f'{t}']["temperature-map-indices"])
+                temp_map_indptr.append(file[f'{t}']["temperature-map-indptr"])
+            temp_maps = [sps.csr_array((_data,indices,indptr),shape=(N,N)) for _data,indices,indptr in zip(temp_map_data, temp_map_indices, temp_map_indptr)]
 
+            scattering_data = []  
+            scattering_indices = []
+            scattering_indptr = []
+            G = file.attrs['num_energy_groups']
+            for t in times:
+                scattering_data.append(file[f'{t}']['max-temp-xs']['scatter']["data"])
+                scattering_indices.append(file[f'{t}']['max-temp-xs']['scatter']["indices"])
+                scattering_indptr.append(file[f'{t}']['max-temp-xs']['scatter']["indptr"])
+            scatter_xs = [sps.csr_array((_data,indices,indptr),shape=(G,G)) for _data,indices,indptr in zip(scattering_data, scattering_indices, scattering_indptr)]
 
-        scattering_data = []  
-        scattering_indices = []
-        scattering_indptr = []
-        G = file.attrs['num_energy_groups']
-        for t in times:
-            scattering_data.append(file[f'{t}']['max-temp-xs']['scatter']["data"])
-            scattering_indices.append(file[f'{t}']['max-temp-xs']['scatter']["indices"])
-            scattering_indptr.append(file[f'{t}']['max-temp-xs']['scatter']["indptr"])
-        scatter_xs = [sps.csr_array((_data,indices,indptr),shape=(G,G)) for _data,indices,indptr in zip(scattering_data, scattering_indices, scattering_indptr)]
+    rod_mask = build_single_rod_mesh(n=N, quarter=False)[0] == 1
+    average_rod_temps = np.array([
+        np.mean(temp_map.toarray()[rod_mask] + 300.0)
+        for temp_map in temp_maps
+    ])
 
     def one():
         fig,ax = plt.subplots()
@@ -55,11 +76,20 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
 
     def two():
         fig2,ax2 = plt.subplots()
-        ax2.plot(times, lin_pows, label = 'Linear Power')
+        power_line, = ax2.plot(times, lin_pows, color='tab:blue', label='Linear Power')
         ax2.grid()
         ax2.set_xlabel('time (s)')
-        ax2.set_ylabel('Linear Power (W/cm)')
-        ax2.legend()
+        ax2.set_ylabel('Linear Power (W/cm)', color='tab:blue')
+
+        temp_ax = ax2.twinx()
+        temp_line, = temp_ax.plot(
+            times,
+            average_rod_temps,
+            color='tab:red',
+            label='Average Rod Temperature',
+        )
+        temp_ax.set_ylabel('Average Rod Temperature (K)', color='tab:red')
+        ax2.legend(handles=[power_line, temp_line])
         ax2.set_title(f'Linear power over time, PPM0={ppms[0]}, PPM1={ppms[1]}')
         plt.show()
         plt.close()
@@ -93,17 +123,6 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
         min_val = np.min(min_xs)
         max_xs = scatter_xs[highest_temp_ind].toarray()
         max_val = np.max(max_xs)
-        #figs,(axs1,axs2) = plt.subplots(1,2, figsize=(10,5))
-        #im1=axs1.imshow(min_xs, origin='lower', cmap='viridis', interpolation='nearest', vmin=min_val, vmax=max_val)
-        #im2=axs2.imshow(max_xs, origin='lower', cmap='viridis', interpolation='nearest', vmin=min_val, vmax=max_val)
-        #figs.colorbar(im1, ax=(axs2,axs1), label=f'xs (cm^-1)')
-        #figs.suptitle(f'Scattering XS (cm-1) [PPM0={ppms[0]}, PPM1={ppms[1]}]')
-        #axs1.set_title(f'max_T0={max_temps[0]}')
-        #axs2.set_title(f'max_T_all = {max_temps[highest_temp_ind]}')
-        #axs1.set_xticks(np.arange(0,G,dtype='int32'))
-        #axs1.set_yticks(np.arange(0,G,dtype='int32'))
-        #axs2.set_xticks(np.arange(0,G,dtype='int32'))
-        #axs2.set_yticks(np.arange(0,G,dtype='int32'))
         plt.imshow((max_xs-min_xs), origin='lower', cmap='viridis', interpolation='nearest')
         plt.colorbar(label=f'ΔScattering XS (cm-1)')
         plt.xticks(np.arange(0,G,dtype='int32'))
@@ -115,13 +134,16 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
         plt.title(f'ΔScattering XS from T={np.min(max_temps):.1F}K to T_max={np.max(max_temps):.1f}K')
         plt.show()
         plt.close()
-        
-    one()
-    two()
-    three()
-    four()
-    five()
-    six()
+
+    if ignore_h5:
+        two()
+    else:
+        one()
+        two()
+        three()
+        four()
+        five()
+        six()
 
 #%%
 if __name__ == "__main__":
