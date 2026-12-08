@@ -37,15 +37,17 @@ def plot_temp_react(rerun = True):
         ax.set_ylabel('Maximum Temperature (K)')
         ax.legend()
         ax.set_title(f'Maximum temperature over time, PPM0={ppms[0]}, PPM1={ppms[1]}')
+        plt.show()
 
     def two():
         fig2,ax2 = plt.subplots()
-        ax2.plot(times, max_temps, label = 'Linear Power')
+        ax2.plot(times, lin_pows, label = 'Linear Power')
         ax2.grid()
         ax2.set_xlabel('time (s)')
         ax2.set_ylabel('Linear Power (W/cm)')
         ax2.legend()
         ax2.set_title(f'Linear power over time, PPM0={ppms[0]}, PPM1={ppms[1]}')
+        plt.show()
 
     def three():
         plt.imshow(temp_maps[0].toarray()+300, origin='lower', cmap='hot', interpolation='nearest')
@@ -57,7 +59,7 @@ def plot_temp_react(rerun = True):
         plt.colorbar(label=f'Temperature (K) at t = {times[-1]}')
         plt.show()
     
-    
+    one()
     two()
     #three()
     #four()
