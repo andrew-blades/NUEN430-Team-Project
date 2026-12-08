@@ -78,10 +78,13 @@ def ppm_vs_keff(lowest=12000, highest=23000,steps=30, search_temp=300):
     ax.grid()
     fig.savefig(f"Keff_vs_ppm at {search_temp}K.png")
 
-    with open("keffs_from_ppms") as file:
-        file.write(keffs)
-        file.write(search_ppms)
+    return keffs, search_ppms
+
 
 # %%
 if __name__=='__main__':
-    ppm_vs_keff()
+    keffs, search_ppms = ppm_vs_keff()
+    with open("keffs_from_ppms.txt", 'w') as file:
+        file.writelines(np.array2string(keffs))
+        file.writelines(np.array2string(search_ppms))
+# %%
