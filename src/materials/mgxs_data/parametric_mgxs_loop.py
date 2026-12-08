@@ -51,7 +51,7 @@ def generate_project_xs():
             mgxs_gen(energy_edges=e_edges,fuel_temperature=temp, boron_ppm = ppm)
     print('FINISHED')
 
-def ppm_vs_keff(lowest=12000, highest=23000,steps=200, search_temp=650):
+def ppm_vs_keff(lowest=12000, highest=23000,steps=30, search_temp=300):
     """WARNING: will run openmc many times
     Creates a plot of keff vs ppm from openmc data
     Arguments:
@@ -63,7 +63,7 @@ def ppm_vs_keff(lowest=12000, highest=23000,steps=200, search_temp=650):
     search_ppms = np.linspace(lowest, highest, steps)
     keffs = np.zeros_like(search_ppms, dtype = 'float64')
     for i, ppm in enumerate(search_ppms):
-        keffs[i] = mgxs_gen(energy_edges=e_edges,fuel_temperature=search_temp, boron_ppm = ppm, to_file=False)
+        keffs[i] = mgxs_gen(energy_edges=e_edges,fuel_temperature=search_temp, boron_ppm = ppm, to_file=True)
 
     #part 2 of keff vs ppm
     fit = sp.stats.linregress(search_ppms,keffs)
@@ -72,9 +72,19 @@ def ppm_vs_keff(lowest=12000, highest=23000,steps=200, search_temp=650):
     ax.plot(search_ppms, keffs)
     ax.plot(search_ppms, fit_plot, label = f'{fit[0]:.4e}x + {fit[1]:.4e}')
     ax.set_xlabel('Boron ppm')
-    ax.set_ylabel('Reactivity')
+    ax.set_ylabel('K_eff')
     ax.set_title(f'{search_temp}K')
     ax.legend()
     ax.grid()
+    fig.savefig(f"Keff_vs_ppm at {search_temp}K.png")
 
+    return keffs, search_ppms
+
+
+# %%
+if __name__=='__main__':
+    keffs, search_ppms = ppm_vs_keff()
+    with open("keffs_from_ppms.txt", 'w') as file:
+        file.writelines(np.array2string(keffs))
+        file.writelines(np.array2string(search_ppms))
 # %%
