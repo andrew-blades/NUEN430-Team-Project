@@ -31,13 +31,12 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True, i
             sps.csr_array((temp_entry[0], temp_entry[1], temp_entry[2]), shape=(N, N))
             for temp_entry in data.temperature_maps
         ]
-    else:
+    if not ignore_h5:
         with h5py.File(file_path, 'r') as file:
             max_temps = file.attrs['maximum temperature']
             times = file.attrs['times']
             ppms = file.attrs['PPMs[initial, insertion]']
             lin_pows = file.attrs['linear-power']
-
             temp_map_data = []
             temp_map_indices = []
             temp_map_indptr = []
@@ -46,7 +45,6 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True, i
                 temp_map_indices.append(file[f'{t}']["temperature-map-indices"])
                 temp_map_indptr.append(file[f'{t}']["temperature-map-indptr"])
             temp_maps = [sps.csr_array((_data,indices,indptr),shape=(N,N)) for _data,indices,indptr in zip(temp_map_data, temp_map_indices, temp_map_indptr)]
-
             scattering_data = []  
             scattering_indices = []
             scattering_indptr = []
@@ -120,9 +118,7 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True, i
         lowest_temp_ind = np.where(max_temps == np.min(max_temps))[0][0]
         highest_temp_ind = np.where(max_temps == np.max(max_temps))[0][0]
         min_xs = scatter_xs[lowest_temp_ind].toarray()
-        min_val = np.min(min_xs)
         max_xs = scatter_xs[highest_temp_ind].toarray()
-        max_val = np.max(max_xs)
         plt.imshow((max_xs-min_xs), origin='lower', cmap='viridis', interpolation='nearest')
         plt.colorbar(label=f'ΔScattering XS (cm-1)')
         plt.xticks(np.arange(0,G,dtype='int32'))
