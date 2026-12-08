@@ -112,7 +112,7 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
         plt.ylabel('from group (h-1)')
         plt.gca().xaxis.set_inverted(True)
         plt.gca().yaxis.set_inverted(True)
-        plt.title(f'ΔScattering XS from T={np.min(max_temps):.1F} to T_max={np.max(max_temps):.1f}')
+        plt.title(f'ΔScattering XS from T={np.min(max_temps):.1F}K to T_max={np.max(max_temps):.1f}K')
         plt.show()
         plt.close()
         
@@ -125,6 +125,6 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
 
 #%%
 if __name__ == "__main__":
-    plot_temp_react(1, 0.2, 16000, N=50, rerun = False)
+    plot_temp_react(30, 0.2, 16000, N=50, rerun = False)
 
 # %%
