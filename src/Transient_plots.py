@@ -10,10 +10,10 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
     """"plots a selection of data from the transient solver (max T over time, linear power over time, final, initial, and ΔT temperature maps)
     if rerun == False then the dt and N must have been run before (duration does not select the file)"""
 
-    filename = f'transient_data_{dt}.h5'
+    filename = f'transient_data_{dt}_{N}.h5'
     file_path = (Path(__file__).resolve().parent/ "output"/ "transient_data"/ filename)
     if rerun:
-        power_history, max_temp_history, data = time_loop(ppm, duration, dt, N = N)
+        power_history, max_temp_history, data = time_loop(ppm, duration, dt, N = N, MAX_PICARD_ITERS=10)
         data.h5_export(filename)
 
     with h5py.File(file_path, 'r') as file:
@@ -82,6 +82,6 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
 
 #%%
 if __name__ == "__main__":
-    plot_temp_react(30, 0.2, 16000, N=50, rerun = True)
+    plot_temp_react(20, 0.5, 18500, N=75, rerun = True)
 
 # %%
