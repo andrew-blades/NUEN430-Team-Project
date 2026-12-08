@@ -7,7 +7,8 @@ from meshing.mesh_builder import build_single_rod_mesh
 from materials.mgxs_data.mgxs_gen import mgxs_gen
 #%%
 def eigen_convergence(max_eigen_iters = 100, eigen_tol = 1e-5, cached_ref = True):
-    """test single temperature and ppm convergence of the scaled power iteration used for the k-eigenvalue problem, reference value is the OpenMC output"""
+    """test single temperature and ppm convergence of the scaled power iteration used for the k-eigenvalue problem, reference value is the OpenMC output
+    WARNING: if cached_ref == False then openmc will run"""
     boron_ppm = 17000
     boundary_temperature = 300
     binning_tolerance = 0.8
@@ -54,5 +55,24 @@ def eigen_convergence(max_eigen_iters = 100, eigen_tol = 1e-5, cached_ref = True
     if cached_ref: #incase one doesn't want to run openmc uses the 17000ppm, 300K result
         ref_k = 1.002336424593506
     else:
+        #will run openmc
         ref_k = mgxs_gen(energy_edges=[0, 0.025, 1, 10**6, 10**7],fuel_temperature=boundary_temperature, boron_ppm = boron_ppm, to_file=False)
-    
+
+    k_coarse = [run_eigensolver(N) for N in N_coarse]
+    errors = [np.abs(ref_k - k) for k in k_coarse]
+
+    fig,ax = plt.subplots()
+    ax.loglog(N_coarse**2, errors, label = 'coarse errors')
+    ref_line1 = errors[0] * (N_coarse**2)**-1
+    ref_line2 = errors[0] * (N_coarse**2)**-2
+    ax.loglog(N_coarse**2, ref_line1, '--', label='O(1/N) [slope -1]')
+    ax.loglog(N_coarse**2, ref_line2, ':', label='O(1/N^2) [slope -2]')
+    ax.legend()
+    ax.set_xlabel('number of cells')
+    ax.set_ylabel('error')
+    ax.set_title('Refinement study for k-eigensolver')
+    print(f'errors = {errors:.4f}\n N_cells = {N_coarse**2}\n')
+
+#%%
+eigen_convergence()
+# %%
