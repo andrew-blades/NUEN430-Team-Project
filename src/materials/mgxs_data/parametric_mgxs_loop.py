@@ -53,7 +53,7 @@ def generate_project_xs():
             mgxs_gen(energy_edges=e_edges,fuel_temperature=temp, boron_ppm = ppm)
     print('FINISHED')
 
-def ppm_vs_keff(lowest=12000, highest=23000, steps=30, search_temp=300):
+def ppm_vs_keff(lowest=12000, highest=23000, steps=30, search_temp=300, rerun=True):
     """WARNING: will run openmc many times
     Creates a plot of keff vs ppm from openmc data
     Arguments:
@@ -61,22 +61,32 @@ def ppm_vs_keff(lowest=12000, highest=23000, steps=30, search_temp=300):
     highest: upper bound of ppms
     steps: how many steps in between lowest and highest to use (also determines 1:1 how many times openmc will run)
     search_temp: temperature to set the fuel to in Kelvin"""
+    beta = 0.006400000000000001
     file_path = (Path(__file__).resolve().parent/".."/".."/"output"/"reference_data")
     if file_path.exists() == False:
         file_path.mkdir(parents=True, exist_ok=True) #exist allowed anyway
 
     #part 1 of keff vs ppm
-    search_ppms = np.linspace(lowest, highest, steps)
-    keffs = np.zeros_like(search_ppms, dtype = 'float64')
-    for i, ppm in enumerate(search_ppms):
-        keffs[i] = mgxs_gen(energy_edges=e_edges,fuel_temperature=search_temp, boron_ppm = ppm, to_file=False)
-
+    if rerun:
+        search_ppms = np.linspace(lowest, highest, steps)
+        keffs = np.zeros_like(search_ppms, dtype = 'float64')
+        for i, ppm in enumerate(search_ppms):
+            keffs[i] = mgxs_gen(energy_edges=e_edges,fuel_temperature=search_temp, boron_ppm = ppm, to_file=False)
+    else:
+        h5_path = Path(file_path/f"keffs_vs_ppms_{search_temp}K.h5")
+        with h5py.File(h5_path, 'r') as file:
+            search_ppms = np.array(file['ppms'])
+            keffs = np.array(file['keff'])
+    
     #part 2 of keff vs ppm
+    prompt_super = np.argsort(np.abs(keffs-(1+beta)))[0]
+    print(f'closest ppm to 1$ insertion = {search_ppms[prompt_super]}')
     fit = sp.stats.linregress(search_ppms,keffs)
     fit_plot = fit[0]*search_ppms + fit[1]
     fig,ax = plt.subplots()
-    ax.plot(search_ppms, keffs)
+    ax.plot(search_ppms, keffs, label = 'search_ppms')
     ax.plot(search_ppms, fit_plot, label = f'{fit[0]:.4e}x + {fit[1]:.4e}')
+    ax.vlines(search_ppms[prompt_super], 0.92,1.08, color='r', label='1$ insertion', linestyles='--')
     ax.set_xlabel('Boron ppm')
     ax.set_ylabel('K_eff')
     ax.set_title(f'{search_temp}K')
@@ -85,17 +95,18 @@ def ppm_vs_keff(lowest=12000, highest=23000, steps=30, search_temp=300):
     fig_path = Path(file_path/f"keff_vs_ppm_{search_temp}K.png")
     fig.savefig(fig_path)
 
-    h5_path = Path(file_path/f"keffs_vs_ppms_{search_temp}K.h5")
-    with h5py.File(h5_path, 'w') as file:
-            file.attrs['Temperature'] = search_temp
-            file.create_dataset(name='keff',data=keffs)
-            file.create_dataset(name='ppms',data=search_ppms)
+    if rerun:
+        h5_path = Path(file_path/f"keffs_vs_ppms_{search_temp}K.h5")
+        with h5py.File(h5_path, 'w') as file:
+                file.attrs['Temperature'] = search_temp
+                file.create_dataset(name='keff',data=keffs)
+                file.create_dataset(name='ppms',data=search_ppms)
 
     return keffs, search_ppms
 
 
 # %%
 if __name__=='__main__':
-    keffs, search_ppms = ppm_vs_keff(steps=200, search_temp = 650)
+    keffs, search_ppms = ppm_vs_keff(steps=200, search_temp = 650, rerun = False)
     
 # %%
