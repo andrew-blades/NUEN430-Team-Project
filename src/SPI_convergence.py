@@ -6,7 +6,7 @@ from solvers.interpolator import MGXSInterpolator
 from meshing.mesh_builder import build_single_rod_mesh
 from materials.mgxs_data.mgxs_gen import mgxs_gen
 #%%
-def eigen_convergence(max_eigen_iters = 100, eigen_tol = 1e-5, cached_ref = True):
+def eigen_convergence(max_eigen_iters = 100, eigen_tol = 1e-5, cached_ref = True, self_ref = False):
     """test single temperature and ppm convergence of the scaled power iteration used for the k-eigenvalue problem, reference value is the OpenMC output
     WARNING: if cached_ref == False then openmc will run"""
     boron_ppm = 17000
@@ -51,8 +51,10 @@ def eigen_convergence(max_eigen_iters = 100, eigen_tol = 1e-5, cached_ref = True
             tol=eigen_tol, 
             )
         return k
-    
-    if cached_ref: #incase one doesn't want to run openmc uses the 17000ppm, 300K result
+
+    if self_ref:
+        ref_k = run_eigensolver(np.max(N_coarse)*4)
+    elif cached_ref: #incase one doesn't want to run openmc uses the 17000ppm, 300K result
         ref_k = 1.002336424593506
     else:
         #will run openmc
@@ -64,6 +66,9 @@ def eigen_convergence(max_eigen_iters = 100, eigen_tol = 1e-5, cached_ref = True
 #%%
 def plot_convergence(N_coarse, errors):
     print(f'errors = {errors:.4f}\n N_cells = {N_coarse**2}\n')
+    for i in range(len(N_coarse) - 1):
+        p = np.log(errors[i+1] / errors[i]) / np.log(N_coarse[i+1] / N_coarse[i])
+        print(f"Observed order ({N_coarse[i]} -> {N_coarse[i+1]}): p = {p:.3f}")
     N_coarse = N_coarse.astype(np.float64)
     fig,ax = plt.subplots()
     ax.loglog(N_coarse**2, errors, label = 'coarse errors')
@@ -79,6 +84,6 @@ def plot_convergence(N_coarse, errors):
 
 #%%
 if __name__ == "__main__":
-    Ns, errs = eigen_convergence()
+    Ns, errs = eigen_convergence(self_ref = True)
     plot_convergence(Ns, errs)
 # %%
