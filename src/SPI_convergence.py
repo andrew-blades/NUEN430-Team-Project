@@ -59,8 +59,12 @@ def eigen_convergence(max_eigen_iters = 100, eigen_tol = 1e-5, cached_ref = True
         ref_k = mgxs_gen(energy_edges=[0, 0.025, 1, 10**6, 10**7],fuel_temperature=boundary_temperature, boron_ppm = boron_ppm, to_file=False)
 
     k_coarse = [run_eigensolver(N) for N in N_coarse]
-    errors = [np.abs(ref_k - k) for k in k_coarse]
-
+    errors = np.array([np.abs(ref_k - k) for k in k_coarse])
+    return N_coarse, errors
+#%%
+def plot_convergence(N_coarse, errors):
+    print(f'errors = {errors:.4f}\n N_cells = {N_coarse**2}\n')
+    N_coarse = N_coarse.astype(np.float64)
     fig,ax = plt.subplots()
     ax.loglog(N_coarse**2, errors, label = 'coarse errors')
     ref_line1 = errors[0] * (N_coarse**2)**-1
@@ -71,8 +75,10 @@ def eigen_convergence(max_eigen_iters = 100, eigen_tol = 1e-5, cached_ref = True
     ax.set_xlabel('number of cells')
     ax.set_ylabel('error')
     ax.set_title('Refinement study for k-eigensolver')
-    print(f'errors = {errors:.4f}\n N_cells = {N_coarse**2}\n')
+    ax.grid()
 
 #%%
-eigen_convergence()
+if __name__ == "__main__":
+    Ns, errs = eigen_convergence()
+    plot_convergence(Ns, errs)
 # %%
