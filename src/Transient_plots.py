@@ -8,7 +8,7 @@ import scipy.sparse as sps
 #%%
 def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
     """"plots a selection of data from the transient solver (max T over time, linear power over time, final, initial, and ΔT temperature maps)
-    if rerun == False then the dt must have been run before (duration does not select the file)"""
+    if rerun == False then the dt and N must have been run before (duration does not select the file)"""
 
     filename = f'transient_data_{dt}.h5'
     file_path = (Path(__file__).resolve().parent/ "output"/ "transient_data"/ filename)
@@ -50,7 +50,6 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
         ax2.set_ylabel('Linear Power (W/cm)')
         ax2.legend()
         ax2.set_title(f'Linear power over time, PPM0={ppms[0]}, PPM1={ppms[1]}')
-        fig2.savefig()
         plt.show()
         plt.close()
 
@@ -80,6 +79,6 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
 
 #%%
 if __name__ == "__main__":
-    plot_temp_react(30, 0.2, 16000, N=50, rerun = False)
+    plot_temp_react(30, 0.2, 16000, N=50, rerun = True)
 
 # %%
