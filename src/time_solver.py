@@ -241,7 +241,7 @@ def time_loop(
     data.add_phi_and_C(phi0, C0) #################################################################################################
     data.add_temperature_map(temperature_2D_0, sparse=True) #####################################################################
     data.add_max_temp_xs(mgxs_list)##################################################################################################
-
+    max_temp_history = [np.max(temperature_2D_0)]
     for t in range(num_steps): #subscripts 0 & 1 = time
         print(f't={t*dt}')
         C_old = np.copy(C0)
@@ -360,16 +360,18 @@ def time_loop(
         phi0 = np.copy(phi1)
         C0 = np.copy(C1)
         temperature_2D_0 = np.copy(temperature_2D_1)
+        max_temp_history.append(np.max(temperature_2D_0))
 
     data.add_misc(power_history) ##############################################################
 
-    return power_history, data
+
+    return power_history, max_temp_history, data
 
 
 def run_null_transient():
     dt = 0.01 #0.1,0.2,0.4,0.8,1.6
     duration = 10
-    power_history, data = time_loop(ppm1=17000, N=50, duration=duration, dt=dt, MAX_PICARD_ITERS=15, PHI_TOL=0.001, C_TOL=0.001, T_TOL=0.001)
+    power_history, max_temp_history, data = time_loop(ppm1=17000, N=50, duration=duration, dt=dt, MAX_PICARD_ITERS=15, PHI_TOL=0.001, C_TOL=0.001, T_TOL=0.001)
     #plotting
     import matplotlib.pyplot as plt
     time_history = np.arange(power_history.size) * dt
@@ -386,7 +388,7 @@ def run_transient_convergence_study():
     duration = 0.2
 
     # Run reference simulation
-    reference_power, _ = time_loop(
+    reference_power, reference_max_temp_history, _ = time_loop(
         ppm1=16500, N=50, duration=duration, dt=reference_dt,
         MAX_PICARD_ITERS=50, PHI_TOL=1e-8, C_TOL=1e-8
     )
@@ -394,7 +396,7 @@ def run_transient_convergence_study():
 
     errors = []
     for dt in dt_values:
-        power_history, _ = time_loop(
+        power_history, max_temp_history, _ = time_loop(
             ppm1=16500, N=50, duration=duration, dt=dt,
             MAX_PICARD_ITERS=50, PHI_TOL=1e-8, C_TOL=1e-8
         )
@@ -440,6 +442,19 @@ def run_transient_convergence_study():
 
 #%%
 if __name__ == "__main__":
-    run_transient_convergence_study()
+    duration = 30
+    dt = 0.3
+    power_history, max_temp_history, _ = time_loop(
+                ppm1=16500, N=100, duration=duration, dt=dt,
+                MAX_PICARD_ITERS=50, PHI_TOL=1e-3, C_TOL=1e-3, T_TOL = 1e-2
+            )
     #data.h5_export(f'output/time_step_data_{dt}.h5')###########im rerunn#######################################################
+    #Plotting
+    from matplotlib import pyplot as plt
+    plt.plot(max_temp_history, label='Max Temperature')
+    plt.xlabel('Time step')
+    plt.ylabel('Maximum Temperature (K)')
+    plt.grid(True)
+    plt.legend()
+    plt.show()
 # %%
