@@ -55,21 +55,24 @@ def plot_temp_react(duration=30, dt = 0.3, ppm = 16000, N = 100, rerun = True):
 
     def three():
         plt.imshow(temp_maps[0].toarray()+300, origin='lower', cmap='hot', interpolation='nearest')
-        plt.colorbar(label=f'Temperature (K) at t = {times[0]}')
+        plt.colorbar(label=f'Temperature (K)')
+        plt.title(f'Temperature at t = {times[0]} [PPM0={ppms[0]}, PPM1={ppms[1]}]')
         plt.show()
         plt.close()
 
     def four():
         plt.imshow(temp_maps[-1].toarray()+300, origin='lower', cmap='hot', interpolation='nearest')
-        plt.colorbar(label=f'Temperature (K) at t = {times[-1]}')
+        plt.colorbar(label=f'Temperature (K)')
+        plt.title(f'Temperature at t = {times[-1]} [PPM0={ppms[0]}, PPM1={ppms[1]}]')
         plt.show()
         plt.close()
 
     def five():
         plt.imshow((temp_maps[-1].toarray() - temp_maps[0].toarray()), origin='lower', cmap='hot', interpolation='nearest')
         plt.colorbar(label=f'ΔT (K) from t={times[0]}s to t={times[-1]}')
+        plt.title(f'Change in temperature over the whole duration PPM0={ppms[0]}, PPM1={ppms[1]}')
         plt.show()
-        plt.close()
+        plt.close()      
         
     one()
     two()
