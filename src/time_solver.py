@@ -487,9 +487,9 @@ def run_stability_timestep_study():
     plt.plot(times, power_history, color='tab:blue', label='Linear Power')
     plt.xlabel('time (s)')
     plt.ylabel('Linear Power (W/cm)')
-    plt.title(f'dt={dt}s, timesteps={len(times)}')
+    plt.title(f'dt={decay_dt}s, timesteps={len(times)}')
     plt.legend()
-    plt.savefig(f'output/decaying_transient_stability_study_{dt}.png', bbox_inches = 'tight')
+    plt.savefig(f'output/decaying_transient_stability_study_{decay_dt}.png', bbox_inches = 'tight')
     plt.show()
     plt.close()
 #%%
