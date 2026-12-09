@@ -494,18 +494,11 @@ def run_stability_timestep_study():
     plt.close()
 #%%
 if __name__ == "__main__":
-    duration = 30
-    dt = 0.3
-    power_history, max_temp_history, _ = time_loop(
-                ppm1=16500, N=100, duration=duration, dt=dt,
-                MAX_PICARD_ITERS=50, PHI_TOL=1e-3, C_TOL=1e-3, T_TOL = 1e-2
-            )
-    #Plotting
-    from matplotlib import pyplot as plt
-    plt.plot(max_temp_history, label='Max Temperature')
-    plt.xlabel('Time step')
-    plt.ylabel('Maximum Temperature (K)')
-    plt.grid(True)
-    plt.legend()
-    plt.show()
+    from Transient_plots import plot_temp_react
+    plot_temp_react(duration = 30,
+                    dt=0.2,
+                    ppm=16000,
+                    N=50,
+                    rerun=True
+                    )
 # %%
