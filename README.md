@@ -2,7 +2,7 @@
 Modeling the negative temperature reactivity feedback of U-ZrH fuel with finite volume time-stepping.
 
 ## TO RUN
-Run [main.py](src/main.py) to have our solver find a steady state solution and begin a transient solver after a step reactivity change. It will then plots some figures showing the results.
+Run [main.py](src/main.py#L496-L503) to have our solver find a steady state solution and begin a transient solver after a step reactivity change. It will then plots some figures showing the results.
 
 ## Practices
 Any constants used should be written to a YAML file and imported at runtime.
