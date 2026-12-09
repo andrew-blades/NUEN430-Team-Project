@@ -134,6 +134,7 @@ def time_loop(
     N=100,
     h_cell=None,
     eigen_state=None,
+    disable_stability_error=False
 ):
     """duration and dt (timestep) are both in seconds, duration must be an integer multiple of dt"""
     if dt <= 0:
@@ -143,6 +144,9 @@ def time_loop(
     num_steps = int(round(duration / dt))
     if not np.isclose(num_steps * dt, duration):
         raise ValueError("duration must be an integer multiple of dt")
+    
+    inf_flux_error = False
+    pos_flux_error = False
 
     if eigen_state is None:
         eigen_state = solve_coupled_eigensolver(
@@ -281,16 +285,28 @@ def time_loop(
                 h_cell=h_cell,
             )
 
+            
             phi_new = spla.spsolve(M,RHS)
             if not np.all(np.isfinite(phi_new)):
-                raise FloatingPointError(
-                    f"Non-finite flux produced at dt={dt}; reduce the timestep"
-                )
+                if not disable_stability_error:
+                    raise FloatingPointError(
+                        f"Non-finite flux produced at dt={dt}; reduce the timestep"
+                    )
+                elif disable_stability_error:
+                    if not inf_flux_error: 
+                        print(f'infinite flux found with dt={dt} and ppm = {ppm1}, run allowed to continue')
+                    inf_flux_error = True
+
             phi_scale = max(np.max(np.abs(phi_new)), np.finfo(float).tiny)
             if np.min(phi_new) < -1e-10 * phi_scale:
-                raise FloatingPointError(
-                    f"Flux lost positivity at dt={dt}; reduce the timestep"
-                )
+                if not disable_stability_error:
+                    raise FloatingPointError(
+                        f"Flux lost positivity at dt={dt}; reduce the timestep"
+                    )
+                elif disable_stability_error:
+                    if not pos_flux_error:
+                        print(f'non-positive flux found with dt={dt} and ppm = {ppm1}, run allowed to continue')
+                    pos_flux_error = True
 
             f_d_new = [build_f_d_array(mgxs_list, G, mgxs_index_array, N, h_cell, beta = B) for B in BETAS]
 
@@ -439,7 +455,43 @@ def run_transient_convergence_study():
     plt.savefig('transient_convergence_study.svg', bbox_inches = 'tight')
     plt.show()
 
+def run_stability_timestep_study():
+    import matplotlib.pyplot as plt
+    dt_values = np.array([0.1,4.7e-3]) #5e-3 appears to be breakpoint for 15800 ppm, actually breakpoint depends on number of iterations performed as positivity can be lost later on
+    durations = 10*dt_values #integer multiple of both
+    for dt, duration in zip(dt_values, durations):
+        times = np.arange(0, duration+dt/2, dt)#half step to avoid the double step issue
+        power_history, max_temp_history, _ = time_loop(
+            ppm1=15800, N=50, duration=duration, dt=dt,
+            MAX_PICARD_ITERS=100, PHI_TOL=1, C_TOL=1, 
+            disable_stability_error=True
+        )
+        plt.plot(times, power_history, color='tab:blue', label='Linear Power')
+        plt.xlabel('time (s)')
+        plt.ylabel('Linear Power (W/cm)')
+        plt.title(f'dt={dt}s, timesteps={len(times)}')
+        plt.legend()
+        plt.savefig(f'output/transient_stability_study_{dt}.png', bbox_inches = 'tight')
+        plt.show()
+        plt.close()
 
+    #decaying to show unconditional stability
+    decay_dt = 1000
+    decay_duration = 25000
+    times = np.arange(0, decay_duration+decay_dt/2, decay_dt)#half step to avoid the double step issue
+    power_history, max_temp_history, _ = time_loop(
+        ppm1=17500, N=50, duration=decay_duration, dt=decay_dt,
+        MAX_PICARD_ITERS=100, PHI_TOL=1, C_TOL=1, 
+        disable_stability_error=True
+    )
+    plt.plot(times, power_history, color='tab:blue', label='Linear Power')
+    plt.xlabel('time (s)')
+    plt.ylabel('Linear Power (W/cm)')
+    plt.title(f'dt={dt}s, timesteps={len(times)}')
+    plt.legend()
+    plt.savefig(f'output/decaying_transient_stability_study_{dt}.png', bbox_inches = 'tight')
+    plt.show()
+    plt.close()
 #%%
 if __name__ == "__main__":
     duration = 30
@@ -448,7 +500,6 @@ if __name__ == "__main__":
                 ppm1=16500, N=100, duration=duration, dt=dt,
                 MAX_PICARD_ITERS=50, PHI_TOL=1e-3, C_TOL=1e-3, T_TOL = 1e-2
             )
-    #data.h5_export(f'output/time_step_data_{dt}.h5')###########im rerunn#######################################################
     #Plotting
     from matplotlib import pyplot as plt
     plt.plot(max_temp_history, label='Max Temperature')

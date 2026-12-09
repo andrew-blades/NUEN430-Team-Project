@@ -13,7 +13,7 @@ class Data_Lib:
         self.num_delayed_groups = len(betas)
         self.duration = duration
         self.dt = dt
-        self.time = np.arange(0, duration+dt, dt)
+        self.time = np.arange(0, duration+dt/2, dt) #half step at end to avoid potential double step
 
         self.temperature_maps = []
         self._phi = []
