@@ -1,6 +1,9 @@
 # NUEN430-Team-Project
 Modeling the negative temperature reactivity feedback of U-ZrH fuel with finite volume time-stepping.
 
+## TO RUN
+Run [main.py](src/main.py) to have our solver find a steady state solution and begin a transient solver after a step reactivity change. It will then plots some figures showing the results.
+
 ## Practices
 Any constants used should be written to a YAML file and imported at runtime.
 This will prevent constant value mismatches and keep things organized.
