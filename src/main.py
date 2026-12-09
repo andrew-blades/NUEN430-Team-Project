@@ -495,10 +495,11 @@ def run_stability_timestep_study():
 #%%
 if __name__ == "__main__":
     from Transient_plots import plot_temp_react
-    plot_temp_react(duration = 30,
+    plot_temp_react(duration = 1.2,
                     dt=0.2,
                     ppm=16000,
                     N=50,
-                    rerun=True
+                    rerun=True,
+                    ignore_h5=False
                     )
 # %%

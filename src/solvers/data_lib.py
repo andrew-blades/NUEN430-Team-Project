@@ -2,6 +2,7 @@ import h5py
 import numpy as np
 import scipy.sparse as sps
 import traceback
+from pathlib import Path
 
 class Data_Lib:
     def __init__(self, energy_edges, betas, lambdas, PPM0, PPM1, duration, dt):
@@ -94,7 +95,14 @@ class Data_Lib:
 
     def h5_export(self, filename):
         """outputs transient data to the specified file name in the folder path output/transient_data/filename.h5"""
-        file = h5py.File(f'output/transient_data/{filename}', "w")
+        output_path = (
+            Path(__file__).resolve().parents[1]
+            / "output"
+            / "transient_data"
+            / filename
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        file = h5py.File(output_path, "w")
         try:
             file.attrs['num_energy_groups'] = len(self.energy_edges) - 1
             file.attrs['group edges'] = self.energy_edges
